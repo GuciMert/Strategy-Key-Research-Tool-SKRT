@@ -1,0 +1,58 @@
+// Keyless flow in the browser: no AI key, open data hosts replaced by tests/stub-fetch.js. node tests/e2e-rules.js
+const { chromium } = require("playwright");
+const { spawn } = require("child_process");
+const path = require("path");
+const assert = require("node:assert");
+
+const PORT = 3124;
+const shots = process.env.SHOTS || "";
+
+(async () => {
+  const env = { ...process.env, PORT: String(PORT), MOCK_AI: "", GEMINI_API_KEY: "", TAVILY_API_KEY: "" };
+  const srv = spawn(process.execPath, ["-r", path.join(__dirname, "stub-fetch.js"), path.join(__dirname, "..", "server.js")], { env: env, stdio: "pipe" });
+  await new Promise((r) => srv.stdout.once("data", r));
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const shot = async (n) => { if (shots) await page.screenshot({ path: path.join(shots, n + ".png"), fullPage: n.includes("full") }); };
+  try {
+    await page.goto("http://localhost:" + PORT);
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await page.fill('[name="company"]', "Shell");
+    for (const k of ["pestel", "porter", "kpi"]) await page.click('label.chip:has(input[value="' + k + '"]) span');
+    await page.click('#intake button[type="submit"]');
+    await page.waitForSelector("#clarify");
+    const cl = await page.textContent("#clarify");
+    assert.match(cl, /Which part of Shell/);
+    assert.match(cl, /Petroleum industry/);
+    await shot("r1-clarify");
+    await page.click('#clarify button[type="submit"]');
+    await page.waitForSelector(".reviewview", { timeout: 30000 });
+    const draft = await page.textContent(".doc");
+    assert.match(draft, /rule-based engine, without an AI model/);
+    assert.match(draft, /Dutch court ordered Shell/);
+    assert.doesNotMatch(draft, /Quote not found in source/);
+    await shot("r2-review-full");
+    await page.fill("#feedback", "more on electric vehicle charging");
+    await page.click('[data-act="finalize-feedback"]');
+    await page.waitForSelector(".reportview", { timeout: 30000 });
+    const rep = await page.textContent(".doc");
+    assert.match(rep, /What this mode does not do/);
+    assert.match(rep, /Company snapshot/);
+    assert.match(rep, /World Bank: United Kingdom/);
+    assert.match(rep, /re-ranked the evidence toward the reader's feedback/);
+    assert.ok(await page.locator(".kpitable .up, .kpitable .down").count() >= 1, "KPI change computed");
+    await shot("r3-report-full");
+    assert.deepStrictEqual(errors, []);
+    console.log("Keyless UI test passed.");
+  } catch (e) {
+    console.error(e);
+    console.error(await page.evaluate(() => { const r = JSON.parse(localStorage.getItem("sw:runs") || "[]")[0]; return r ? JSON.stringify(JSON.parse(localStorage.getItem("sw:run:" + r.id)).log.slice(-6)) : ""; }).catch(() => ""));
+    process.exitCode = 1;
+  } finally {
+    await browser.close();
+    srv.kill();
+  }
+})();

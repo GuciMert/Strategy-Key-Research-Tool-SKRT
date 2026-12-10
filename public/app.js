@@ -1,0 +1,424 @@
+/* Strategy Workshop: intake, the research agent loop, review and the final report. */
+(function () {
+  "use strict";
+  const SW = window.SW, R = window.SWReport, FW = SW.FRAMEWORKS, esc = R.esc;
+  const $app = document.getElementById("app");
+
+  const MAX_SOURCES = 30;
+  const PER_FRAMEWORK_SOURCES = 12;
+  const DEPTH = { quick: "Quick, about 2 minutes", standard: "Standard, about 4 minutes", deep: "Deep, about 7 minutes" };
+
+  // ---------- storage ----------
+  const store = {
+    get: (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  };
+  const keys = () => store.get("sw:keys", { gemini: "", tavily: "" });
+  function saveRun(run) {
+    run.updatedAt = new Date().toISOString();
+    run.engine = lastEngine || run.engine; // "rules" (no AI key) or "ai"
+    if (!store.set("sw:run:" + run.id, run)) {
+      // Storage full: drop page text of the oldest runs first, the report itself stays.
+      run.sources.forEach((s) => { s.text = s.text.slice(0, 1500); });
+      store.set("sw:run:" + run.id, run);
+    }
+    const list = store.get("sw:runs", []).filter((x) => x.id !== run.id);
+    list.unshift({ id: run.id, company: run.brief.company, stage: run.stage, updatedAt: run.updatedAt, frameworks: run.brief.frameworks });
+    store.set("sw:runs", list.slice(0, 30));
+  }
+  const loadRun = (id) => store.get("sw:run:" + id, null);
+
+  // ---------- API ----------
+  let lastLLM = 0, lastEngine = "";
+  async function api(path, payload) {
+    const k = keys(), headers = { "Content-Type": "application/json" };
+    if (k.gemini) headers["x-gemini-key"] = k.gemini;
+    if (k.tavily) headers["x-tavily-key"] = k.tavily;
+    // The free Gemini tier allows about 15 requests a minute; space model calls out.
+    if (path === "/api/step" && lastEngine !== "rules") {
+      const wait = lastLLM + store.get("sw:pace", 4200) - Date.now();
+      if (wait > 0) await sleep(wait);
+      lastLLM = Date.now();
+    }
+    const res = await fetch(path, { method: "POST", headers: headers, body: JSON.stringify(payload) });
+    let data = {};
+    try { data = await res.json(); } catch (e) { /* non-JSON error page */ }
+    if (!res.ok) throw new Error(data.error || "Request failed (" + res.status + ")");
+    if (data.engine) lastEngine = data.engine;
+    return data;
+  }
+  const step = (name, payload) => api("/api/step", Object.assign({ step: name }, payload));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // ---------- state ----------
+  const ui = { view: "home", run: null, intake: store.get("sw:intake", { company: "", focus: "", purpose: SW.PURPOSES[0], purposeNote: "", frameworks: [], depth: "standard", asOf: today() }) };
+  function today() { return new Date().toISOString().slice(0, 10); }
+
+  function go(view, run) {
+    ui.view = view;
+    if (run !== undefined) ui.run = run;
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  // ---------- home + intake ----------
+  function renderHome() {
+    const i = ui.intake;
+    const chips = Object.values(FW).map((f) => '<label class="chip" title="' + esc(f.about) + '"><input type="checkbox" name="fw" value="' + f.key + '"' + (i.frameworks.includes(f.key) ? " checked" : "") + "><span>" + esc(f.name) + "</span></label>").join("");
+    const purposes = SW.PURPOSES.map((p) => '<option' + (p === i.purpose ? " selected" : "") + ">" + esc(p) + "</option>").join("");
+    return '<section class="home">' +
+      '<div class="intro"><h1>Research any company and get a cited strategy report</h1>' +
+      '<p class="lead">Name a company and pick the frameworks you need. A research agent reads public sources, sorts the evidence under each framework, checks its own work and asks for your comments before it finishes. Every claim links to the sentence it came from.</p>' +
+      '<p class="modehint">Works without an account or API key, using open data and a rule-based engine. Add a free Gemini key in Settings and an AI model writes the analysis instead.</p>' +
+      '<ol class="how"><li><b>Brief</b> Company, scope and what the report is for</li><li><b>Research</b> Wikipedia, Wikidata, filings, statistics and news</li><li><b>Self-review</b> The agent critiques its draft and fills gaps</li><li><b>Your review</b> Add comments, then get the final report and PDF</li></ol></div>' +
+      '<form class="intake card" id="intake">' +
+      field("Company", '<input name="company" required maxlength="120" placeholder="e.g. Shell, Spotify, Arçelik" value="' + esc(i.company) + '" autocomplete="off">') +
+      field("Market or business focus", '<input name="focus" maxlength="300" placeholder="e.g. UK retail fuel stations (optional)" value="' + esc(i.focus) + '">', "Leave empty for the whole company. The agent will ask if it needs a narrower scope.") +
+      '<div class="row">' + field("What is the report for?", '<select name="purpose">' + purposes + "</select>") + field("As of", '<input type="date" name="asOf" value="' + esc(i.asOf) + '" max="' + today() + '">') + "</div>" +
+      field("Anything specific to answer?", '<textarea name="purposeNote" rows="2" maxlength="500" placeholder="e.g. Is the company well placed for the shift to electric vehicles?">' + esc(i.purposeNote) + "</textarea>") +
+      '<div class="field"><span class="label">Frameworks</span><div class="chips">' + chips + '</div><span class="hint">Pick any, or none and the agent will recommend some for your purpose.</span></div>' +
+      '<div class="field"><span class="label">Depth</span><div class="seg">' + Object.keys(DEPTH).map((d) => '<label><input type="radio" name="depth" value="' + d + '"' + (i.depth === d ? " checked" : "") + "><span>" + esc(DEPTH[d]) + "</span></label>").join("") + "</div></div>" +
+      '<div class="actions"><button class="primary" type="submit">Continue</button></div></form></section>' +
+      samplesAndHistory();
+  }
+
+  function samplesAndHistory() {
+    const runs = store.get("sw:runs", []);
+    const samples = ui.samples || [];
+    if (!runs.length && !samples.length) return "";
+    const row = (r, sample) => '<li><button class="link" data-act="' + (sample ? "open-sample" : "open-run") + '" data-id="' + esc(r.id) + '">' + esc(r.company) + "</button>" +
+      '<span class="muted">' + esc(r.frameworks.map((k) => FW[k] ? FW[k].name : k).join(", ")) + "</span>" +
+      (sample ? "" : '<span class="muted">' + esc(r.stage === "final" ? "Finished" : r.stage === "review" ? "Waiting for your review" : "Unfinished") + "</span>") + "</li>";
+    return '<section class="lists">' +
+      (samples.length ? '<div><h2>Example reports</h2><ul class="runlist">' + samples.map((r) => row(r, true)).join("") + "</ul></div>" : "") +
+      (runs.length ? '<div><h2>Your reports</h2><ul class="runlist">' + runs.map((r) => row(r, false)).join("") + "</ul><p class=\"hint\">Saved in this browser only.</p></div>" : "") +
+      "</section>";
+  }
+
+  function field(label, input, hint) {
+    return '<label class="field"><span class="label">' + label + "</span>" + input + (hint ? '<span class="hint">' + hint + "</span>" : "") + "</label>";
+  }
+
+  function readIntake(form) {
+    const d = new FormData(form);
+    ui.intake = {
+      company: String(d.get("company") || "").trim(), focus: String(d.get("focus") || "").trim(), purpose: String(d.get("purpose")),
+      purposeNote: String(d.get("purposeNote") || "").trim(), asOf: String(d.get("asOf") || today()), depth: String(d.get("depth") || "standard"),
+      frameworks: d.getAll("fw").map(String)
+    };
+    store.set("sw:intake", ui.intake);
+    return ui.intake;
+  }
+
+  // ---------- clarify ----------
+  async function startClarify(intake) {
+    const run = {
+      id: "r" + Date.now().toString(36), createdAt: new Date().toISOString(), stage: "clarify",
+      brief: Object.assign({}, intake, { answers: [], companyLine: "" }),
+      sources: [], log: [], queriesDone: [], drafts: {}, final: {}, revised: {}
+    };
+    go("clarify", run);
+    try {
+      const snippets = await addSearch(run, { q: intake.company + " company overview business segments", frameworks: [] }, true);
+      run.clarify = await step("clarify", { brief: run.brief, snippets: snippets });
+      saveRun(run);
+    } catch (e) {
+      run.error = e.message;
+    }
+    render();
+  }
+
+  function renderClarify() {
+    const run = ui.run, c = run.clarify;
+    if (run.error && !c) return '<section class="narrow"><p class="error">' + esc(run.error) + '</p><button data-act="home">Back</button></section>';
+    if (!c) return '<section class="narrow"><p class="eyebrow">Preparing</p><h1>Looking up ' + esc(run.brief.company) + '</h1><p class="working">Reading a few pages to understand what the company does</p></section>';
+    const chosen = run.brief.frameworks.length ? run.brief.frameworks : c.recommended.map((r) => r.framework);
+    const qs = c.questions.map((q, i) => '<fieldset class="q"><legend>' + esc(q.question) + '</legend><p class="hint">' + esc(q.why) + '</p><div class="chips">' +
+      q.options.map((o, j) => '<label class="chip"><input type="radio" name="q' + i + '" value="' + esc(o) + '"' + (j === 0 ? " checked" : "") + "><span>" + esc(o) + "</span></label>").join("") +
+      '<label class="chip other"><input type="radio" name="q' + i + '" value="__other"><span>Other</span></label><input class="othertext" name="q' + i + 'o" placeholder="Your answer" maxlength="200"></div></fieldset>').join("");
+    const rec = c.recommended.map((r) => '<li><b>' + esc(FW[r.framework].name) + "</b> " + esc(r.reason) + "</li>").join("");
+    return '<section class="narrow"><p class="eyebrow">A few questions before the research</p><h1>' + esc(c.company.name || run.brief.company) + "</h1>" +
+      '<p class="lead">' + esc(c.company.oneLine) + "</p>" +
+      (run.lookupNotes && run.lookupNotes.length ? '<p class="error">' + esc(run.lookupNotes.join(" ")) + "</p>" : "") +
+      '<form id="clarify">' + qs +
+      '<fieldset class="q"><legend>Frameworks for this report</legend>' + (rec ? '<p class="hint">For “' + esc(run.brief.purpose) + '” the agent suggests:</p><ul class="rec">' + rec + "</ul>" : "") +
+      '<div class="chips">' + Object.values(FW).map((f) => '<label class="chip"><input type="checkbox" name="fw" value="' + f.key + '"' + (chosen.includes(f.key) ? " checked" : "") + "><span>" + esc(f.name) + "</span></label>").join("") + "</div></fieldset>" +
+      '<div class="actions"><button class="primary" type="submit">Start research</button><button type="button" class="link" data-act="home">Change the brief</button></div></form></section>';
+  }
+
+  // ---------- research loop ----------
+  function log(run, text, kind) {
+    run.log.push({ t: Date.now(), text: text, kind: kind || "" });
+    const el = document.getElementById("log");
+    if (el) { el.insertAdjacentHTML("beforeend", logLine(run.log[run.log.length - 1])); el.scrollTop = el.scrollHeight; }
+    const sc = document.getElementById("srccount");
+    if (sc) sc.textContent = run.sources.length;
+  }
+  const logLine = (l) => '<li class="' + l.kind + '">' + esc(l.text) + "</li>";
+
+  async function addSearch(run, query, quiet) {
+    if (run.sources.length >= MAX_SOURCES) return [];
+    if (!quiet) log(run, "Searching: " + query.q, "search");
+    const data = await api("/api/search", { query: query.q, topic: query.topic, company: run.brief.company, asOf: run.brief.asOf, entity: run.entity, profile: !!quiet });
+    if (data.entity) run.entity = data.entity;
+    (data.notes || []).forEach((n) => log(run, n, "err"));
+    if (quiet) run.lookupNotes = data.notes || [];
+    const fresh = [];
+    for (const r of data.results) {
+      if (run.sources.length >= MAX_SOURCES) break;
+      // Pages dated after the as-of date are left out, so the report reflects what was known then.
+      if (r.date && r.date > run.brief.asOf) continue;
+      const existing = run.sources.find((s) => s.url === r.url);
+      if (existing) { query.frameworks.forEach((k) => existing.frameworks.includes(k) || existing.frameworks.push(k)); continue; }
+      const s = { id: "S" + (run.sources.length + 1), title: r.title, url: r.url, date: r.date, text: r.text, frameworks: query.frameworks.slice() };
+      run.sources.push(s);
+      fresh.push(s);
+      renderSourceCard(s);
+    }
+    if (!quiet) log(run, fresh.length + " new source" + (fresh.length === 1 ? "" : "s"));
+    run.queriesDone.push(query.q);
+    return data.results;
+  }
+
+  function sourcesFor(run, fwKey) {
+    const tagged = run.sources.filter((s) => s.frameworks.includes(fwKey));
+    const general = run.sources.filter((s) => !s.frameworks.length);
+    const rest = run.sources.filter((s) => s.frameworks.length && !s.frameworks.includes(fwKey));
+    return tagged.concat(general, rest).slice(0, run.engine === "rules" ? MAX_SOURCES : PER_FRAMEWORK_SOURCES).map((s) => ({ id: s.id, title: s.title, url: s.url, date: s.date, text: s.text }));
+  }
+
+  const draftSummary = (run, analyses) => Object.fromEntries(Object.entries(analyses).map(([k, a]) => [k, {
+    summary: a.summary, gaps: a.gaps,
+    findings: a.findings.map((f) => ({ id: f.id, slot: f.slot, rating: f.rating, headline: f.headline, confidence: f.confidence, support: SW.findingSupport(f, Object.fromEntries(run.sources.map((s) => [s.id, s]))), sources: (f.evidence || []).map((e) => e.source) }))
+  }]));
+
+  // Each stage checks what is already done, so "Try again" resumes where it stopped.
+  async function research(run) {
+    run.error = null;
+    const b = run.brief;
+    try {
+      if (!run.plan) {
+        setStage(run, "plan");
+        log(run, "Planning searches for " + b.frameworks.map((k) => FW[k].name).join(", "), "think");
+        run.plan = await step("plan", { brief: b });
+        saveRun(run);
+      }
+      setStage(run, "search");
+      for (const q of run.plan.queries) if (!run.queriesDone.includes(q.q)) { await addSearch(run, q); saveRun(run); }
+
+      setStage(run, "analyze");
+      for (const k of b.frameworks) if (!run.drafts[k]) {
+        log(run, "Analysing " + FW[k].name + " from " + sourcesFor(run, k).length + " sources", "think");
+        run.drafts[k] = await step("analyze", { brief: b, framework: k, sources: sourcesFor(run, k) });
+        const st = R.stats(run, { x: run.drafts[k] });
+        log(run, FW[k].name + ": " + st.total + " findings, " + st.verified + " with a quote found in the source");
+        saveRun(run);
+      }
+
+      setStage(run, "critique");
+      if (!run.critique) {
+        log(run, "Reviewing the draft for weak evidence and gaps", "think");
+        run.critique = await step("critique", { brief: b, drafts: draftSummary(run, run.drafts), sources: run.sources.map((s) => ({ id: s.id, title: s.title, url: s.url, date: s.date, text: "" })) });
+        log(run, "Review: " + run.critique.verdict + " (" + run.critique.issues.length + " issues)");
+        saveRun(run);
+      }
+      for (const q of run.critique.followUpQueries) if (!run.queriesDone.includes(q.q)) { await addSearch(run, q); saveRun(run); }
+
+      setStage(run, "revise");
+      for (const k of b.frameworks) if (!run.revised[k]) {
+        const issues = run.critique.issues.filter((i) => i.framework === k);
+        if (issues.length) {
+          log(run, "Revising " + FW[k].name + " (" + issues.length + " issues)", "think");
+          run.drafts[k] = await step("revise", { brief: b, framework: k, draft: run.drafts[k], issues: issues, sources: sourcesFor(run, k) });
+        }
+        run.revised[k] = true;
+        saveRun(run);
+      }
+      run.stage = "review";
+      log(run, "Draft ready for your review", "done");
+      saveRun(run);
+      go("review");
+    } catch (e) {
+      run.error = e.message;
+      log(run, e.message, "err");
+      saveRun(run);
+      render();
+    }
+  }
+
+  async function finalize(run, feedback) {
+    run.error = null;
+    run.stage = "finalizing";
+    run.feedback = feedback || run.feedback || "";
+    go("run");
+    const b = run.brief;
+    try {
+      run.final = run.final || {};
+      for (const k of b.frameworks) if (!run.final[k]) {
+        if (run.feedback) {
+          log(run, "Applying your feedback to " + FW[k].name, "think");
+          run.final[k] = await step("revise", { brief: b, framework: k, draft: run.drafts[k], issues: [], feedback: run.feedback, sources: sourcesFor(run, k) });
+        } else run.final[k] = run.drafts[k];
+        saveRun(run);
+      }
+      if (!run.synthesis) {
+        log(run, "Writing the executive summary and connecting the frameworks", "think");
+        run.synthesis = await step("synthesize", { brief: b, frameworks: draftSummary(run, run.final), sources: run.sources.slice(0, 8).map((s) => ({ id: s.id, title: s.title, url: s.url, date: s.date, text: s.text })) });
+      }
+      run.stage = "final";
+      saveRun(run);
+      go("report");
+    } catch (e) {
+      run.error = e.message;
+      log(run, e.message, "err");
+      saveRun(run);
+      render();
+    }
+  }
+
+  const STAGES = [["plan", "Plan"], ["search", "Search and read"], ["analyze", "Analyse"], ["critique", "Self-review"], ["revise", "Revise"], ["review", "Your review"], ["finalizing", "Final report"]];
+  function setStage(run, s) {
+    run.stage = s;
+    document.querySelectorAll(".stages li").forEach((li) => {
+      const i = STAGES.findIndex((x) => x[0] === li.dataset.s), cur = STAGES.findIndex((x) => x[0] === s);
+      li.className = i < cur ? "done" : i === cur ? "now" : "";
+    });
+  }
+
+  function renderSourceCard(s) {
+    const el = document.getElementById("srcs");
+    if (el) el.insertAdjacentHTML("afterbegin", srcCard(s));
+  }
+  const srcCard = (s) => {
+    let host = "";
+    try { host = new URL(s.url).hostname.replace(/^www\./, ""); } catch (e) { /* keep empty */ }
+    return '<li><span class="sid">' + s.id + '</span><a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.title) + '</a><span class="muted">' + esc(host) + (s.date ? " · " + esc(s.date) : "") + "</span></li>";
+  };
+
+  function renderRun() {
+    const run = ui.run, cur = STAGES.findIndex((x) => x[0] === run.stage);
+    return '<section class="runview"><div class="runhead"><p class="eyebrow">Researching</p><h1>' + esc(run.brief.company) + "</h1>" +
+      '<ol class="stages">' + STAGES.map((s, i) => '<li data-s="' + s[0] + '" class="' + (i < cur ? "done" : i === cur ? "now" : "") + '">' + s[1] + "</li>").join("") + "</ol></div>" +
+      '<div class="rungrid"><div class="card"><h2>What the agent is doing</h2><ol id="log" class="log">' + run.log.map(logLine).join("") + "</ol>" +
+      (run.error ? '<div class="actions"><button class="primary" data-act="retry">Try again</button><span class="muted">It continues from where it stopped</span></div>' : "") + "</div>" +
+      '<div class="card"><h2>Sources read <span id="srccount" class="count">' + run.sources.length + '</span></h2><ol id="srcs" class="srcs">' + run.sources.slice().reverse().map(srcCard).join("") + "</ol></div></div></section>";
+  }
+
+  // ---------- review ----------
+  function renderReview() {
+    const run = ui.run, c = run.critique || { issues: [], verdict: "" };
+    const notes = (k) => {
+      const list = c.issues.filter((i) => i.framework === k);
+      return list.length ? '<aside class="critic"><h4>What the self-review flagged and the agent then fixed</h4><ul>' + list.map((i) => "<li>" + esc(i.problem) + "</li>").join("") + "</ul></aside>" : "";
+    };
+    return '<section class="reviewview"><div class="reviewbar card"><div><p class="eyebrow">Your review</p><h2>Read the draft and tell the agent what to change</h2>' +
+      '<p class="hint">' + esc(c.verdict) + "</p></div>" +
+      '<textarea id="feedback" rows="4" maxlength="2000" placeholder="e.g. Focus more on the UK market. Buyer power looks too high to me, check fleet customers. Add the 2024 results.">' + esc(run.feedback || "") + "</textarea>" +
+      '<div class="actions"><button class="primary" data-act="finalize-feedback">Revise with my feedback</button><button data-act="finalize">Looks good, write the final report</button></div></div>' +
+      R.render(run, { draft: true, notes: notes }) + "</section>";
+  }
+
+  // ---------- final report ----------
+  function renderReport() {
+    return '<section class="reportview"><div class="reportbar noprint"><button class="primary" data-act="print">Save as PDF</button><button data-act="download">Download data (JSON)</button><button data-act="home">New report</button></div>' +
+      R.render(ui.run) + "</section>";
+  }
+
+  // ---------- settings ----------
+  function renderSettings() {
+    const k = keys();
+    return '<dialog id="settings"><form method="dialog" class="settings"><h2>Optional keys</h2>' +
+      "<p>The site works without any key. A free Gemini key lets an AI model write and reason over the evidence. A free Tavily key adds full web search to the open sources. Keys stay in this browser and are sent only with your own requests.</p>" +
+      field('Gemini API key <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">get one</a>', '<input name="gemini" value="' + esc(k.gemini) + '" autocomplete="off" spellcheck="false">') +
+      field('Tavily API key <a href="https://app.tavily.com" target="_blank" rel="noopener">get one</a>', '<input name="tavily" value="' + esc(k.tavily) + '" autocomplete="off" spellcheck="false">') +
+      '<div class="actions"><button class="primary" value="save">Save</button><button value="cancel">Cancel</button></div></form></dialog>';
+  }
+
+  // ---------- render + events ----------
+  function render() {
+    const v = ui.view;
+    $app.innerHTML = v === "home" ? renderHome() : v === "clarify" ? renderClarify() : v === "run" ? renderRun() : v === "review" ? renderReview() : renderReport();
+    document.title = (ui.run && v !== "home" ? ui.run.brief.company + " · " : "") + "Strategy Workshop";
+  }
+
+  document.addEventListener("submit", (e) => {
+    if (e.target.id === "intake") {
+      e.preventDefault();
+      const i = readIntake(e.target);
+      if (i.company.length < 2) return;
+      startClarify(i);
+    }
+    if (e.target.id === "clarify") {
+      e.preventDefault();
+      const run = ui.run, d = new FormData(e.target);
+      run.brief.answers = run.clarify.questions.map((q, i) => {
+        const v = String(d.get("q" + i) || "");
+        return { question: q.question, answer: v === "__other" ? String(d.get("q" + i + "o") || "").trim() : v };
+      });
+      const fws = d.getAll("fw").map(String).filter((k) => FW[k]);
+      run.brief.frameworks = fws.length ? fws : run.clarify.recommended.map((r) => r.framework);
+      run.brief.companyLine = run.clarify.company.oneLine;
+      if (!run.brief.frameworks.length) run.brief.frameworks = ["swot"];
+      run.stage = "plan";
+      saveRun(run);
+      go("run");
+      research(run);
+    }
+  });
+
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    const run = ui.run;
+    switch (b.dataset.act) {
+      case "home": go("home", null); break;
+      case "settings": {
+        document.getElementById("settings-slot").innerHTML = renderSettings();
+        const dlg = document.getElementById("settings");
+        dlg.addEventListener("close", () => {
+          if (dlg.returnValue === "save") {
+            const d = new FormData(dlg.querySelector("form"));
+            store.set("sw:keys", { gemini: String(d.get("gemini") || "").trim(), tavily: String(d.get("tavily") || "").trim() });
+          }
+        });
+        dlg.showModal();
+        break;
+      }
+      case "retry":
+        if (run.stage === "finalizing") finalize(run, run.feedback); else { go("run"); research(run); }
+        break;
+      case "finalize-feedback": finalize(run, document.getElementById("feedback").value.trim()); break;
+      case "finalize": finalize(run, ""); break;
+      case "print": window.print(); break;
+      case "download": {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(run, null, 2)], { type: "application/json" }));
+        a.download = run.brief.company.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-strategy-report.json";
+        document.body.appendChild(a); a.click(); a.remove();
+        break;
+      }
+      case "open-run": {
+        const r = loadRun(b.dataset.id);
+        if (!r) break;
+        go(r.stage === "final" ? "report" : r.stage === "review" ? "review" : r.stage === "clarify" ? "clarify" : "run", r);
+        if (!["final", "review", "clarify"].includes(r.stage)) r.error = r.error || "This research stopped before it finished.";
+        render();
+        break;
+      }
+      case "open-sample":
+        fetch("samples/" + encodeURIComponent(b.dataset.id) + ".json").then((r) => r.json()).then((r) => go("report", r));
+        break;
+    }
+  });
+
+  // Uncheck "Other" text when a preset option is picked, and select "Other" when typing.
+  document.addEventListener("input", (e) => {
+    if (e.target.classList.contains("othertext")) {
+      const r = e.target.parentElement.querySelector('input[value="__other"]');
+      if (r) r.checked = true;
+    }
+  });
+
+  fetch("samples/index.json").then((r) => (r.ok ? r.json() : [])).then((list) => { ui.samples = Array.isArray(list) ? list : []; if (ui.view === "home") render(); }).catch(() => {});
+  render();
+})();
