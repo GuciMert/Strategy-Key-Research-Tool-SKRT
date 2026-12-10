@@ -13,7 +13,7 @@
   }
   const cite = (id) => '<a class="cite" href="#src-' + id + '" title="Source ' + id + '">' + id.slice(1) + "</a>";
   const sourceById = (run, id) => run.sources.find((s) => s.id === id);
-  const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+  const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).replace(/[\s,;:]*\S*$/, "") + " …" : s); // cut between words, never inside one
   const sourcesMap = (run) => Object.fromEntries(run.sources.map((s) => [s.id, s]));
   const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
@@ -157,7 +157,8 @@
 
     if (syn) {
       if (syn.implications.length) h += '<section class="front"><h2>How the findings connect</h2>' + syn.implications.map((x) => "<h3>" + esc(x.title) + "</h3><p>" + cited(x.text, run) + "</p>").join("") + "</section>";
-      h += '<section class="front two"><div><h2>Risks to watch</h2><ul>' + syn.risks.map((x) => "<li>" + cited(x, run) + "</li>").join("") + "</ul></div><div><h2>Open questions</h2><ul>" + syn.openQuestions.map((x) => "<li>" + cited(x, run) + "</li>").join("") + "</ul></div></section>";
+      const block = (title, items) => (items.length ? "<div><h2>" + title + "</h2><ul>" + items.map((x) => "<li>" + cited(x, run) + "</li>").join("") + "</ul></div>" : "");
+      if (syn.risks.length || syn.openQuestions.length) h += '<section class="front two">' + block("Risks to watch", syn.risks) + block("Open questions", syn.openQuestions) + "</section>";
     }
     const counts = "<li>" + st.verified + " findings with a quote found in the source</li><li>" + st.unverified + " findings whose quote could not be found in the source text</li><li>" + st.unsupported + " findings with no source, treated as hypotheses</li>" +
       "<li>Sources published after " + esc(b.asOf) + " were not meant to be used. Web pages can change after they were read.</li>";

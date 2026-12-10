@@ -35,7 +35,7 @@ const textFact = (label, subject, values) => "The " + label + " of " + subject +
 
 // ---------- Wikidata ----------
 // [property, label, how many values to keep]
-const TEXT_PROPS = [["P452", "industries", 3], ["P1056", "products", 6], ["P159", "headquarters location", 1], ["P17", "country", 1], ["P169", "chief executive", 1], ["P749", "parent organisation", 1], ["P127", "owners", 6], ["P355", "subsidiaries", 6], ["P414", "stock exchanges", 4]];
+const TEXT_PROPS = [["P452", "industry", 3], ["P1056", "products", 6], ["P159", "headquarters location", 1], ["P17", "country", 1], ["P169", "chief executive", 1], ["P749", "parent organisation", 1], ["P127", "owners", 6], ["P355", "subsidiaries", 6], ["P414", "stock exchanges", 4]];
 const NUM_PROPS = [["P2139", "revenue"], ["P2295", "net profit"], ["P3362", "operating income"], ["P2403", "total assets"], ["P1128", "employee count"]];
 const val = (c) => c && c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value;
 // Current values only: Wikidata marks the best value "preferred"; otherwise drop values that carry an end date (former CEOs, old listings).
@@ -120,7 +120,7 @@ async function loadWikiPage(title) {
   }
   return { title: page.title, sections: sections };
 }
-const stems = (s) => String(s || "").toLowerCase().match(/[a-z]{4,}/g) || [];
+const stems = (s) => String(s || "").toLowerCase().match(/\p{L}{4,}/gu) || []; // \p{L}: names like Arçelik or Nestlé stay whole
 function sectionSources(page, terms, n) {
   const url = "https://en.wikipedia.org/wiki/" + encodeURIComponent(page.title.replace(/ /g, "_"));
   const scored = page.sections.map((s, i) => {
@@ -134,6 +134,21 @@ function sectionSources(page, terms, n) {
     date: "", text: x.s.text.slice(0, MAX_TEXT), snippet: x.s.text.slice(0, 400)
   }));
 }
+// The outside pages a Wikipedia article cites: annual reports, press, regulators. They are the route from Wikipedia to primary sources.
+const SKIP_LINK = /archive\.org|archive\.(today|is|ph)|wikipedia\.org|wikimedia\.org|wikidata\.org|doi\.org|books\.google|jstor\.org|twitter\.com|\/\/x\.com|facebook\.com|youtube\.com|instagram\.com|linkedin\.com|\.pdf($|\?)|worldcat\.org|viaf\.org|id\.loc\.gov|isni\.org/i;
+async function wikiLinks(title) {
+  const d = await wikiApi("en.wikipedia.org", { action: "query", prop: "extlinks", ellimit: 500, titles: title });
+  const all = ((d.query && d.query.pages && d.query.pages[0] && d.query.pages[0].extlinks) || []).map((x) => x.url).filter((u) => /^https?:\/\//.test(u) && !SKIP_LINK.test(u));
+  return Array.from(new Set(all)).slice(0, 200);
+}
+// Cited pages whose address mentions what this search is about.
+function pickLinks(links, query, company, used, n) {
+  const own = new Set(stems(company));
+  const terms = Array.from(new Set(stems(query))).filter((w) => !own.has(w)).map((w) => w.slice(0, 6));
+  return (links || []).filter((u) => !used.includes(u)).map((u) => ({ u: u, score: terms.filter((t) => u.toLowerCase().includes(t)).length }))
+    .filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, n).map((x) => x.u);
+}
+
 async function wikiSearchTitles(query, n) {
   const d = await wikiApi("en.wikipedia.org", { action: "query", list: "search", srsearch: query, srlimit: n, srprop: "" });
   return ((d.query && d.query.search) || []).map((x) => x.title);
@@ -163,7 +178,7 @@ async function worldBank(countryLabel) {
 // profile: the first search of a run. Resolves the company and returns its base facts.
 async function openSearch({ query, company, entity, profile }) {
   const notes = [], results = [];
-  const soft = (label, p) => p.catch((e) => { notes.push(label + " unavailable: " + e.message + "."); return null; });
+  const soft = (label, p) => p.catch(() => { notes.push(label + " did not answer this time, so this search went on without it."); return null; });
   entity = entity || {};
   if (profile) {
     const wd = await soft("Wikidata", wikidataProfile(company));
@@ -179,6 +194,7 @@ async function openSearch({ query, company, entity, profile }) {
     ]);
     if (page) results.push(...sectionSources(page, [], 2));
     for (const s of [wd && wd.source, wb]) if (s) results.push(s);
+    if (page) entity.links = (await soft("Wikipedia", wikiLinks(page.title))) || [];
     if (!results.length) notes.push("No open source recognised \"" + company + "\" as a company. Check the spelling or use its full legal name.");
     return { results: results, notes: notes, entity: entity };
   }
@@ -190,13 +206,15 @@ async function openSearch({ query, company, entity, profile }) {
   const others = terms.length ? await soft("Wikipedia", wikiSearchTitles((entity.name || company) + " " + terms.slice(0, 3).join(" "), 3)) : null;
   for (const t of (others || []).filter((x) => !page || x !== page.title).slice(0, 1)) {
     const p = await soft("Wikipedia", wikiPage(t));
-    if (p) results.push(...sectionSources(p, terms.concat(stems(company)), 1));
+    // A page about someone else is only useful where it talks about this company.
+    const token = stems(company)[0] || company.toLowerCase();
+    if (p) results.push(...sectionSources({ title: p.title, sections: p.sections.filter((s) => s.text.toLowerCase().includes(token)) }, terms, 1));
   }
   return { results: results, notes: notes, entity: entity };
 }
 
 
-  const api = { openSearch, numFact, human, stems };
+  const api = { openSearch, pickLinks, numFact, human, stems };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SWOpen = api;
 })(this);

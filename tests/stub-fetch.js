@@ -1,6 +1,6 @@
 // Test stand-in for the open data hosts, shaped like their real answers. Invented sample content.
 // Used by the unit tests and preloaded into the server for the browser test: node -r ./tests/stub-fetch.js scripts/dev-server.js
-require("dns").promises.lookup = async (host) => (/example\.com$/.test(host) ? [{ address: "93.184.216.34" }] : host === "intranet.test.dev" ? [{ address: "10.0.0.5" }] : []);
+require("dns").promises.lookup = async (host) => (/example\.com$|shell\.com$/.test(host) ? [{ address: "93.184.216.34" }] : host === "intranet.test.dev" ? [{ address: "10.0.0.5" }] : []);
 const q = (id, y, amount, unit) => ({ rank: "normal", mainsnak: { datavalue: { value: { amount: amount, unit: unit ? "http://www.wikidata.org/entity/" + unit : "1" } } }, qualifiers: { P585: [{ datavalue: { value: { time: "+" + y + "-00-00T00:00:00Z" } } }] } });
 const item = (id) => ({ rank: "normal", mainsnak: { datavalue: { value: { id: id } } } });
 const WIKI = `Shell plc is a British multinational oil and gas company headquartered in London, England. Shell is one of the largest companies in the world by revenue, with operations in more than 70 countries.
@@ -41,6 +41,7 @@ global.fetch = async function (url) {
     } } } });
   }
   if (u.hostname === "en.wikipedia.org") {
+    if (a.get("prop") === "extlinks") return json({ query: { pages: [{ title: "Shell plc", extlinks: [{ url: "https://news.example.com/shell-lawsuit-ruling" }, { url: "https://web.archive.org/web/2020/x" }, { url: "https://news.example.com/report.pdf" }] }] } });
     if (a.get("list") === "search") return json({ query: { search: [{ title: "Shell plc" }] } });
     return json({ query: { pages: [{ title: "Shell plc", extract: WIKI }] } });
   }
@@ -53,6 +54,9 @@ global.fetch = async function (url) {
     if (!/ifrs-full\/Revenue\.json$/.test(u.pathname)) return { ok: false, status: 404 };
     return json({ units: { USD: [{ start: "2022-01-01", end: "2022-12-31", val: 381314000000, fy: 2022, fp: "FY", form: "20-F" }, { start: "2023-01-01", end: "2023-12-31", val: 316620000000, fy: 2023, fp: "FY", form: "20-F" }, { start: "2023-10-01", end: "2023-12-31", val: 78000000000, fy: 2023, fp: "FY", form: "20-F" }] } });
   }
+  const html = (body) => ({ ok: true, status: 200, headers: { get: (h) => (h === "content-type" ? "text/html" : null) }, text: async () => body });
+  if (u.hostname === "www.shell.com") return html(u.pathname === "/" ? '<html><head><title>Shell Global</title></head><body><a href="/about-us/who-we-are.html">About</a><a href="/careers">Jobs</a><p>short</p></body></html>'
+    : "<html><head><title>Who we are | Shell Global</title></head><body><p>Shell is a global group of energy and petrochemical companies with about 90,000 employees in more than 70 countries, and it sells fuel through a network of branded stations.</p><p>Our strategy is to deliver more value with less emissions, growing the gas business and the electric vehicle charging network while cutting costs across the group.</p><p>Shell serves millions of customers every day at its retail stations and supplies business customers in aviation, shipping and industry.</p></body></html>");
   if (u.hostname === "news.example.com") return u.pathname === "/go" ? { ok: false, status: 302, headers: { get: () => "http://intranet.test.dev/secret" } }
     : { ok: true, status: 200, headers: { get: (h) => (h === "content-type" ? "text/html" : null) }, text: async () => NEWS };
   return { ok: false, status: 404, json: async () => ({}), text: async () => "" };

@@ -185,7 +185,13 @@
     if (run.sources.length >= MAX_SOURCES) return [];
     if (!quiet) log(run, "Searching: " + query.q, "search");
     const profile = !!quiet, company = run.brief.company;
-    const articles = !profile && run.provider === "open" ? await newsLinks(run, query.q) : [];
+    let articles = !profile && run.provider === "open" ? await newsLinks(run, query.q) : [];
+    if (!profile && run.provider === "open" && run.entity) {
+      // Add pages the company's Wikipedia article cites, picked by what this search is about.
+      const cited = SWOpen.pickLinks(run.entity.links, query.q, company, run.sources.map((s) => s.url).concat(run.linksTried || []), 3);
+      run.linksTried = (run.linksTried || []).concat(cited);
+      articles = cited.map((u) => ({ url: u, title: "", domain: "", date: "" })).concat(articles).slice(0, 6);
+    }
     // The server is only needed for what the browser cannot fetch: SEC figures, article text, Tavily.
     const data = profile || articles.length || run.provider !== "open"
       ? await api("/api/search", { query: query.q, topic: query.topic, company: company, profile: profile, articles: articles })
@@ -195,6 +201,10 @@
       const open = await SWOpen.openSearch({ query: query.q, company: company, entity: run.entity, profile: profile });
       run.entity = open.entity;
       data.results = open.results.concat(data.results);
+      if (profile && open.entity.website) {
+        const site = await api("/api/search", { query: query.q, company: company, site: open.entity.website }).catch(() => ({ results: [] }));
+        data.results = data.results.concat(site.results);
+      }
       data.notes = open.notes;
     }
     (data.notes || []).forEach((n) => log(run, n, "err"));
@@ -299,7 +309,7 @@
       }
       if (!run.synthesis) {
         log(run, "Writing the executive summary and connecting the frameworks", "think");
-        run.synthesis = await step("synthesize", { brief: b, frameworks: draftSummary(run, run.final), sources: run.sources.slice(0, 8).map((s) => ({ id: s.id, title: s.title, url: s.url, date: s.date, text: s.text })) });
+        run.synthesis = await step("synthesize", { brief: b, frameworks: draftSummary(run, run.final), sources: run.sources.slice(0, run.engine === "rules" ? MAX_SOURCES : 8).map((s) => ({ id: s.id, title: s.title, url: s.url, date: s.date, text: s.text })) });
       }
       run.stage = "final";
       saveRun(run);

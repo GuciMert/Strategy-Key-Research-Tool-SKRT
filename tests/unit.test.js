@@ -61,7 +61,8 @@ test("keyless run: open sources are read and the rule engine fills frameworks wi
   require("./stub-fetch.js");
   process.env.CONTACT = "test";
   const { openSearch } = require("../public/open.js");
-  const { secFacts, readArticles, publicUrl } = require("../lib/read.js");
+  const { secFacts, readArticles, readSite, publicUrl } = require("../lib/read.js");
+  const { pickLinks } = require("../public/open.js");
   const { engineStep } = require("../lib/engine.js");
   const brief = { company: "Shell", purpose: "Investment view", depth: "standard", asOf: "2026-12-10", frameworks: ["pestel", "porter", "kpi", "bcg"], answers: [] };
 
@@ -69,6 +70,12 @@ test("keyless run: open sources are read and the rule engine fills frameworks wi
   assert.strictEqual(prof.entity.wikipedia, "Shell plc", "picked the company, not the seashell");
   assert.deepStrictEqual(prof.notes, []);
   prof.results.push(await secFacts(["Shell"]));
+  assert.deepStrictEqual(prof.entity.links, ["https://news.example.com/shell-lawsuit-ruling"], "archive copies and PDFs are left out");
+  assert.deepStrictEqual(pickLinks(prof.entity.links, "Shell lawsuit court", "Shell", [], 3), prof.entity.links);
+  assert.deepStrictEqual(pickLinks(prof.entity.links, "Shell pricing discount", "Shell", [], 3), []);
+  const site = await readSite(prof.entity.website, "Shell");
+  assert.deepStrictEqual(site.map((s) => s.title), ["Shell official site: Who we are | Shell Global"], "home page had no text, the about page did");
+  prof.results.push(...site);
   const titles = prof.results.map((r) => r.title).join(" | ");
   assert.match(titles, /Wikipedia: Shell plc/); assert.match(titles, /Wikidata/); assert.match(titles, /World Bank: United Kingdom/); assert.match(titles, /SEC EDGAR/);
   const wd = prof.results.find((r) => /^Wikidata/.test(r.title)).text;
@@ -125,7 +132,8 @@ test("keyless run: open sources are read and the rule engine fills frameworks wi
 
   const sp = { brief: brief, frameworks: sum, sources: sources.slice(0, 8) };
   const syn = STEPS.synthesize.post(engineStep("synthesize", sp), sp);
-  assert.match(syn.executiveSummary[0], /without an AI model/);
+  assert.match(syn.executiveSummary[0], /On record: industry: petroleum industry; headquarters location: London/);
+  assert.ok(syn.risks.length >= 2, "risks are found even when no threat heading was chosen");
   assert.ok(syn.keyTakeaways.length >= 3 && /\[S\d+\]/.test(syn.keyTakeaways[0]));
   assert.ok(syn.snapshot.length >= 4 && syn.snapshot.every((x) => x.check === "exact"));
 });
