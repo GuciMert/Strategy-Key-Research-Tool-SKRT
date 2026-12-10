@@ -19,14 +19,18 @@
     run.engine = lastEngine || run.engine; // "rules" (no AI key) or "ai"
     if (!store.set("sw:run:" + run.id, run)) {
       // Storage full: drop page text of the oldest runs first, the report itself stays.
-      run.sources.forEach((s) => { s.text = s.text.slice(0, 1500); });
+      both(run).forEach((r) => r.sources.forEach((s) => { s.text = s.text.slice(0, 1500); }));
       store.set("sw:run:" + run.id, run);
     }
     const list = store.get("sw:runs", []).filter((x) => x.id !== run.id);
-    list.unshift({ id: run.id, company: run.brief.company, stage: run.stage, updatedAt: run.updatedAt, frameworks: run.brief.frameworks });
+    list.unshift({ id: run.id, company: names(run), stage: run.stage, updatedAt: run.updatedAt, frameworks: run.brief.frameworks });
     store.set("sw:runs", list.slice(0, 30));
   }
-  const loadRun = (id) => store.get("sw:run:" + id, null);
+  const loadRun = (id) => { const r = store.get("sw:run:" + id, null); if (r && r.rival) r.rival.log = r.log; return r; };
+  // A comparison is one run with the second company nested in run.rival (its own sources and analyses, the same brief and log).
+  const both = (run) => (run.rival ? [run, run.rival] : [run]);
+  const names = (run) => both(run).map((r) => r.brief.company).join(" vs ");
+  const who = (root, run) => (root.rival ? run.brief.company + ": " : "");
 
   // ---------- API ----------
   let lastLLM = 0, lastEngine = "";
@@ -44,7 +48,11 @@
     let data = {};
     try { data = await res.json(); } catch (e) { /* non-JSON error page */ }
     if (!res.ok) throw new Error(data.error || "Request failed (" + res.status + ")");
+    const run = ui.run;
+    if (run && data.engine && run.engine && data.engine !== run.engine) run.mixed = true; // the engine changed part way through
     if (data.engine) lastEngine = data.engine;
+    // The server says so when a free allowance ran out and it carried on another way.
+    if (run && data.notice && !(run.notices || []).includes(data.notice)) { run.notices = (run.notices || []).concat(data.notice); log(run, data.notice, "note"); }
     return data;
   }
   const step = (name, payload) => api("/api/step", Object.assign({ step: name }, payload));
@@ -73,6 +81,7 @@
       '<ol class="how"><li><b>Brief</b> Company, scope and what the report is for</li><li><b>Research</b> Wikipedia, Wikidata, filings, statistics and news</li><li><b>Self-review</b> The agent critiques its draft and fills gaps</li><li><b>Your review</b> Add comments, then get the final report and PDF</li></ol></div>' +
       '<form class="intake card" id="intake">' +
       field("Company", '<input name="company" required maxlength="120" placeholder="e.g. Shell, Spotify, Arçelik" value="' + esc(i.company) + '" autocomplete="off">') +
+      field("Compare with", '<input name="rival" maxlength="120" placeholder="A second company, e.g. Whirlpool (optional)" value="' + esc(i.rival) + '" autocomplete="off">', "Both companies get the same research and the report puts them side by side. It takes about twice as long.") +
       field("Market or business focus", '<input name="focus" maxlength="300" placeholder="e.g. UK retail fuel stations (optional)" value="' + esc(i.focus) + '">', "Leave empty for the whole company. The agent will ask if it needs a narrower scope.") +
       '<div class="row">' + field("What is the report for?", '<select name="purpose">' + purposes + "</select>") + field("As of", '<input type="date" name="asOf" value="' + esc(i.asOf) + '" max="' + today() + '">') + "</div>" +
       field("Anything specific to answer?", '<textarea name="purposeNote" rows="2" maxlength="500" placeholder="e.g. Is the company well placed for the shift to electric vehicles?">' + esc(i.purposeNote) + "</textarea>") +
@@ -102,7 +111,7 @@
   function readIntake(form) {
     const d = new FormData(form);
     ui.intake = {
-      company: String(d.get("company") || "").trim(), focus: String(d.get("focus") || "").trim(), purpose: String(d.get("purpose")),
+      company: String(d.get("company") || "").trim(), rival: String(d.get("rival") || "").trim(), focus: String(d.get("focus") || "").trim(), purpose: String(d.get("purpose")),
       purposeNote: String(d.get("purposeNote") || "").trim(), asOf: String(d.get("asOf") || today()), depth: String(d.get("depth") || "standard"),
       frameworks: d.getAll("fw").map(String)
     };
@@ -112,15 +121,21 @@
 
   // ---------- clarify ----------
   async function startClarify(intake) {
-    const run = {
+    const fresh = (company) => ({
       id: "r" + Date.now().toString(36), createdAt: new Date().toISOString(), stage: "clarify",
-      brief: Object.assign({}, intake, { answers: [], companyLine: "" }),
+      brief: Object.assign({}, intake, { company: company, rival: undefined, answers: [], companyLine: "" }),
       sources: [], log: [], queriesDone: [], drafts: {}, final: {}, revised: {}
-    };
+    });
+    const run = fresh(intake.company);
+    const second = intake.rival && intake.rival.toLowerCase() !== intake.company.toLowerCase();
+    // The second company's sources are numbered from S101 so a citation always points at one source.
+    if (second) run.rival = Object.assign(fresh(intake.rival), { tag: "b", idBase: 100, log: run.log });
     go("clarify", run);
     try {
-      const snippets = await addSearch(run, { q: intake.company + " company overview business segments", frameworks: [] }, true);
-      run.clarify = await step("clarify", { brief: run.brief, snippets: snippets });
+      for (const r of both(run)) {
+        const snippets = await addSearch(r, { q: r.brief.company + " company overview business segments", frameworks: [] }, true);
+        r.clarify = await step("clarify", { brief: r.brief, snippets: snippets });
+      }
       saveRun(run);
     } catch (e) {
       run.error = e.message;
@@ -131,16 +146,19 @@
   function renderClarify() {
     const run = ui.run, c = run.clarify;
     if (run.error && !c) return '<section class="narrow"><p class="error">' + esc(run.error) + '</p><button data-act="home">Back</button></section>';
-    if (!c) return '<section class="narrow"><p class="eyebrow">Preparing</p><h1>Looking up ' + esc(run.brief.company) + '</h1><p class="working">Reading a few pages to understand what the company does</p></section>';
+    if (!c || (run.rival && !run.rival.clarify)) return '<section class="narrow"><p class="eyebrow">Preparing</p><h1>Looking up ' + esc(names(run).replace(" vs ", " and ")) + '</h1><p class="working">Reading a few pages to understand what the ' + (run.rival ? "companies do" : "company does") + "</p></section>";
     const chosen = run.brief.frameworks.length ? run.brief.frameworks : c.recommended.map((r) => r.framework);
     const qs = c.questions.map((q, i) => '<fieldset class="q"><legend>' + esc(q.question) + '</legend><p class="hint">' + esc(q.why) + '</p><div class="chips">' +
       q.options.map((o, j) => '<label class="chip"><input type="radio" name="q' + i + '" value="' + esc(o) + '"' + (j === 0 ? " checked" : "") + "><span>" + esc(o) + "</span></label>").join("") +
       '<label class="chip other"><input type="radio" name="q' + i + '" value="__other"><span>Other</span></label><input class="othertext" name="q' + i + 'o" placeholder="Your answer" maxlength="200"></div></fieldset>').join("");
     const rec = c.recommended.map((r) => '<li><b>' + esc(FW[r.framework].name) + "</b> " + esc(r.reason) + "</li>").join("");
-    const found = run.sources.map((s) => "<li><b>" + esc(R.sourceKind(s)) + "</b> " + esc(s.title.replace(/^[^:]+: /, "")) + "</li>").join("");
+    const rc = run.rival && run.rival.clarify.company;
+    const notes = both(run).flatMap((r) => r.lookupNotes || []).concat(run.notices || []);
+    const found = both(run).flatMap((r) => r.sources).map((s) => "<li><b>" + esc(R.sourceKind(s)) + "</b> " + esc(s.title.replace(/^[^:]+: /, "")) + "</li>").join("");
     return '<section class="clarify"><div><p class="eyebrow">A few questions before the research</p><h1>' + esc(c.company.name || run.brief.company) + "</h1>" +
       '<p class="lead">' + esc(c.company.oneLine) + "</p>" +
-      (run.lookupNotes && run.lookupNotes.length ? '<p class="error">' + esc(run.lookupNotes.join(" ")) + "</p>" : "") +
+      (rc ? '<p class="lead vs"><b>Compared with ' + esc(rc.name || run.rival.brief.company) + ".</b> " + esc(rc.oneLine) + "</p>" : "") +
+      (notes.length ? '<p class="error">' + esc(notes.join(" ")) + "</p>" : "") +
       '<form id="clarify">' + qs +
       '<fieldset class="q"><legend>Frameworks for this report</legend>' + (rec ? '<p class="hint">For “' + esc(run.brief.purpose) + '” the agent suggests:</p><ul class="rec">' + rec + "</ul>" : "") +
       '<div class="chips">' + Object.values(FW).map((f) => '<label class="chip"><input type="checkbox" name="fw" value="' + f.key + '"' + (chosen.includes(f.key) ? " checked" : "") + "><span>" + esc(f.name) + "</span></label>").join("") + "</div></fieldset>" +
@@ -155,7 +173,7 @@
     const el = document.getElementById("log");
     if (el) { el.insertAdjacentHTML("beforeend", logLine(run.log[run.log.length - 1])); el.scrollTop = el.scrollHeight; }
     const sc = document.getElementById("srccount");
-    if (sc) sc.textContent = run.sources.length;
+    if (sc && ui.run) sc.textContent = both(ui.run).reduce((n, r) => n + r.sources.length, 0);
   }
   const logLine = (l) => '<li class="' + l.kind + '">' + esc(l.text) + "</li>";
 
@@ -219,7 +237,7 @@
       if (r.date && r.date > run.brief.asOf) continue;
       const existing = run.sources.find((s) => s.url === r.url);
       if (existing) { query.frameworks.forEach((k) => existing.frameworks.includes(k) || existing.frameworks.push(k)); continue; }
-      const s = { id: "S" + (run.sources.length + 1), title: r.title, url: r.url, date: r.date, text: r.text, frameworks: query.frameworks.slice() };
+      const s = { id: "S" + ((run.idBase || 0) + run.sources.length + 1), title: r.title, url: r.url, date: r.date, text: r.text, frameworks: query.frameworks.slice() };
       run.sources.push(s);
       fresh.push(s);
       renderSourceCard(s);
@@ -242,56 +260,63 @@
   }]));
 
   // Each stage checks what is already done, so "Try again" resumes where it stopped.
-  async function research(run) {
-    run.error = null;
-    const b = run.brief;
+  async function research(root) {
+    root.error = null;
     try {
+      for (const run of both(root)) await researchOne(run, root);
+      root.stage = "review";
+      log(root, "Draft ready for your review", "done");
+      saveRun(root);
+      go("review");
+    } catch (e) {
+      root.error = e.message;
+      log(root, e.message, "err");
+      saveRun(root);
+      render();
+    }
+  }
+
+  async function researchOne(run, root) {
+    const b = run.brief, w = who(root, run);
+    if (run !== root) run.engine = root.engine;
+    {
       if (!run.plan) {
         setStage(run, "plan");
-        log(run, "Planning searches for " + b.frameworks.map((k) => FW[k].name).join(", "), "think");
+        log(run, w + "Planning searches for " + b.frameworks.map((k) => FW[k].name).join(", "), "think");
         run.plan = await step("plan", { brief: b });
-        saveRun(run);
+        saveRun(root);
       }
       setStage(run, "search");
-      for (const q of run.plan.queries) if (!run.queriesDone.includes(q.q)) { await addSearch(run, q); saveRun(run); }
+      for (const q of run.plan.queries) if (!run.queriesDone.includes(q.q)) { await addSearch(run, q); saveRun(root); }
 
       setStage(run, "analyze");
       for (const k of b.frameworks) if (!run.drafts[k]) {
-        log(run, "Analysing " + FW[k].name + " from " + sourcesFor(run, k).length + " sources", "think");
+        log(run, w + "Analysing " + FW[k].name + " from " + sourcesFor(run, k).length + " sources", "think");
         run.drafts[k] = await step("analyze", { brief: b, framework: k, sources: sourcesFor(run, k) });
         const st = R.stats(run, { x: run.drafts[k] });
-        log(run, FW[k].name + ": " + st.total + " findings, " + st.verified + " with a quote found in the source");
-        saveRun(run);
+        log(run, w + FW[k].name + ": " + st.total + " findings, " + st.verified + " with a quote found in the source");
+        saveRun(root);
       }
 
       setStage(run, "critique");
       if (!run.critique) {
-        log(run, "Reviewing the draft for weak evidence and gaps", "think");
+        log(run, w + "Reviewing the draft for weak evidence and gaps", "think");
         run.critique = await step("critique", { brief: b, drafts: draftSummary(run, run.drafts), sources: run.sources.map((s) => ({ id: s.id, title: s.title, url: s.url, date: s.date, text: "" })) });
-        log(run, "Review: " + run.critique.verdict + " (" + run.critique.issues.length + " issues)");
-        saveRun(run);
+        log(run, w + "Review: " + run.critique.verdict + " (" + run.critique.issues.length + " issues)");
+        saveRun(root);
       }
-      for (const q of run.critique.followUpQueries) if (!run.queriesDone.includes(q.q)) { await addSearch(run, q); saveRun(run); }
+      for (const q of run.critique.followUpQueries) if (!run.queriesDone.includes(q.q)) { await addSearch(run, q); saveRun(root); }
 
       setStage(run, "revise");
       for (const k of b.frameworks) if (!run.revised[k]) {
         const issues = run.critique.issues.filter((i) => i.framework === k);
         if (issues.length) {
-          log(run, "Revising " + FW[k].name + " (" + issues.length + " issues)", "think");
+          log(run, w + "Revising " + FW[k].name + " (" + issues.length + " issues)", "think");
           run.drafts[k] = await step("revise", { brief: b, framework: k, draft: run.drafts[k], issues: issues, sources: sourcesFor(run, k) });
         }
         run.revised[k] = true;
-        saveRun(run);
+        saveRun(root);
       }
-      run.stage = "review";
-      log(run, "Draft ready for your review", "done");
-      saveRun(run);
-      go("review");
-    } catch (e) {
-      run.error = e.message;
-      log(run, e.message, "err");
-      saveRun(run);
-      render();
     }
   }
 
@@ -302,17 +327,22 @@
     go("run");
     const b = run.brief;
     try {
-      run.final = run.final || {};
-      for (const k of b.frameworks) if (!run.final[k]) {
-        if (run.feedback) {
-          log(run, "Applying your feedback to " + FW[k].name, "think");
-          run.final[k] = await step("revise", { brief: b, framework: k, draft: run.drafts[k], issues: [], feedback: run.feedback, sources: sourcesFor(run, k) });
-        } else run.final[k] = run.drafts[k];
-        saveRun(run);
+      for (const r of both(run)) {
+        r.final = r.final || {};
+        for (const k of b.frameworks) if (!r.final[k]) {
+          if (run.feedback) {
+            log(run, who(run, r) + "Applying your feedback to " + FW[k].name, "think");
+            r.final[k] = await step("revise", { brief: r.brief, framework: k, draft: r.drafts[k], issues: [], feedback: run.feedback, sources: sourcesFor(r, k) });
+          } else r.final[k] = r.drafts[k];
+          saveRun(run);
+        }
       }
       if (!run.synthesis) {
-        log(run, "Writing the executive summary and connecting the frameworks", "think");
-        run.synthesis = await step("synthesize", { brief: b, frameworks: draftSummary(run, run.final), sources: run.sources.slice(0, run.engine === "rules" ? MAX_SOURCES : 8).map((s) => ({ id: s.id, title: s.title, url: s.url, date: s.date, text: s.text })) });
+        const B = run.rival;
+        log(run, B ? "Comparing the two companies and writing the summary" : "Writing the executive summary and connecting the frameworks", "think");
+        const top = (r) => r.sources.slice(0, run.engine === "rules" ? MAX_SOURCES : B ? 6 : 8).map((s) => ({ id: s.id, title: s.title, url: s.url, date: s.date, text: s.text }));
+        run.synthesis = await step("synthesize", { brief: b, frameworks: draftSummary(run, run.final), sources: top(run),
+          rival: B ? { company: B.brief.company, companyLine: B.brief.companyLine, frameworks: draftSummary(B, B.final), sources: top(B) } : undefined });
       }
       run.stage = "final";
       saveRun(run);
@@ -346,22 +376,22 @@
 
   function renderRun() {
     const run = ui.run, cur = STAGES.findIndex((x) => x[0] === run.stage);
-    return '<section class="runview"><div class="runhead"><p class="eyebrow">Researching</p><h1>' + esc(run.brief.company) + "</h1>" +
+    return '<section class="runview"><div class="runhead"><p class="eyebrow">' + (run.rival ? "Researching and comparing" : "Researching") + "</p><h1>" + esc(names(run).replace(" vs ", " and ")) + "</h1>" +
       '<ol class="stages">' + STAGES.map((s, i) => '<li data-s="' + s[0] + '" class="' + (i < cur ? "done" : i === cur ? "now" : "") + '">' + s[1] + "</li>").join("") + "</ol></div>" +
       '<div class="rungrid"><div class="card"><h2>What the agent is doing</h2><ol id="log" class="log">' + run.log.map(logLine).join("") + "</ol>" +
       (run.error ? '<div class="actions"><button class="primary" data-act="retry">Try again</button><span class="muted">It continues from where it stopped</span></div>' : "") + "</div>" +
-      '<div class="card"><h2>Sources read <span id="srccount" class="count">' + run.sources.length + '</span></h2><ol id="srcs" class="srcs">' + run.sources.slice().reverse().map(srcCard).join("") + "</ol></div></div></section>";
+      '<div class="card"><h2>Sources read <span id="srccount" class="count">' + both(run).reduce((n, r) => n + r.sources.length, 0) + '</span></h2><ol id="srcs" class="srcs">' + both(run).flatMap((r) => r.sources).reverse().map(srcCard).join("") + "</ol></div></div></section>";
   }
 
   // ---------- review ----------
   function renderReview() {
     const run = ui.run, c = run.critique || { issues: [], verdict: "" };
     const notes = (k) => {
-      const list = c.issues.filter((i) => i.framework === k);
+      const list = both(run).flatMap((r) => ((r.critique || {}).issues || []).filter((i) => i.framework === k).map((i) => ({ problem: who(run, r) + i.problem })));
       return list.length ? '<aside class="critic"><h4>What the self-review flagged and the agent then fixed</h4><ul>' + list.map((i) => "<li>" + esc(i.problem) + "</li>").join("") + "</ul></aside>" : "";
     };
     return '<section class="reviewview"><div class="reviewbar card"><div><p class="eyebrow">Your review</p><h2>Read the draft and tell the agent what to change</h2>' +
-      '<p class="hint">' + esc(c.verdict) + "</p></div>" +
+      '<p class="hint">' + esc(c.verdict) + "</p>" + ((run.notices || []).length ? '<p class="error">' + esc(run.notices.join(" ")) + "</p>" : "") + "</div>" +
       '<textarea id="feedback" rows="4" maxlength="2000" placeholder="e.g. Focus more on the UK market. Buyer power looks too high to me, check fleet customers. Add the 2024 results.">' + esc(run.feedback || "") + "</textarea>" +
       '<div class="actions"><button class="primary" data-act="finalize-feedback">Revise with my feedback</button><button data-act="finalize">Looks good, write the final report</button></div></div>' +
       R.render(run, { draft: true, notes: notes }) + "</section>";
@@ -387,7 +417,7 @@
   function render() {
     const v = ui.view;
     $app.innerHTML = v === "home" ? renderHome() : v === "clarify" ? renderClarify() : v === "run" ? renderRun() : v === "review" ? renderReview() : renderReport();
-    document.title = (ui.run && v !== "home" ? ui.run.brief.company + " · " : "") + "Strategy Workshop";
+    document.title = (ui.run && v !== "home" ? names(ui.run) + " · " : "") + "Strategy Workshop";
   }
 
   document.addEventListener("submit", (e) => {
@@ -408,6 +438,7 @@
       run.brief.frameworks = fws.length ? fws : run.clarify.recommended.map((r) => r.framework);
       run.brief.companyLine = run.clarify.company.oneLine;
       if (!run.brief.frameworks.length) run.brief.frameworks = ["swot"];
+      if (run.rival) Object.assign(run.rival.brief, { answers: run.brief.answers, frameworks: run.brief.frameworks, companyLine: run.rival.clarify.company.oneLine });
       run.stage = "plan";
       saveRun(run);
       go("run");
@@ -442,7 +473,7 @@
       case "download": {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([JSON.stringify(run, null, 2)], { type: "application/json" }));
-        a.download = run.brief.company.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-strategy-report.json";
+        a.download = names(run).toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-strategy-report.json";
         document.body.appendChild(a); a.click(); a.remove();
         break;
       }

@@ -18,6 +18,10 @@ It runs **without any API key**. An AI model is an optional layer on top.
 6. **Your review.** You read the draft and add comments. The final report takes them into account.
 7. **Report.** Executive summary, company snapshot, a diagram per framework, findings with quotes, method and limits, sources. Print to PDF or download the data as JSON.
 
+**Compare two companies.** Fill in "Compare with" and both companies get the same research under one brief. The report sets them side by side: a head-to-head table, one row per framework heading with a column per company, and both portfolios on one BCG chart.
+
+**Diagrams.** Porter's five forces as the classic cross with a strength meter per force, SWOT and Ansoff as 2x2 matrices (Ansoff shaded by how much activity the evidence shows), the BCG growth-share matrix as a bubble chart, the Business Model Canvas in its usual layout, and KPI bars against the year before.
+
 ![A framework section](docs/framework.png)
 
 The screenshots come from the test suite and show invented sample content.
@@ -36,6 +40,10 @@ The screenshots come from the test suite and show invented sample content.
 It is honest about what it cannot do, and the report says so in "Method and limits": it does not interpret or conclude, its ratings are a first sort, it does not attempt the BCG matrix, and news only reaches back about three months.
 
 **Quote checking** is done by code in both modes (`checkQuote` in `public/shared.js`). A finding is marked "Quote found in source" only if its quote appears in the source text. An AI model cannot mark its own work.
+
+## Quota protection
+
+The site's own Gemini and Tavily keys are shared by every visitor, so each has a daily budget per visitor and for the whole site (`lib/limit.js`, settings in `.env.example`). Past a budget, or when the provider itself reports the quota as used up, nothing breaks: the rule-based engine and the open sources take over and the report says so. A visitor who adds their own key in Settings is not counted. The counters live in memory, which is enough for a portfolio site; a busy site should move them to a key-value store.
 
 ## Run it on your computer
 

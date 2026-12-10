@@ -51,6 +51,22 @@ const shots = process.env.SHOTS || "";
     assert.ok(await page.locator(".kpitable .up, .kpitable .down").count() >= 1, "KPI change computed");
     await shot("r3-report-full");
     if (shots) { await page.screenshot({ path: path.join(shots, "r3-top.png") }); await page.pdf({ path: path.join(shots, "report.pdf"), format: "A4", printBackground: true }); }
+    // Comparison without any key: both companies go through the open sources and the rule engine.
+    await page.click('[data-act="home"]');
+    await page.fill('[name="company"]', "Shell");
+    await page.fill('[name="rival"]', "Shell plc");
+    await page.click('#intake button[type="submit"]');
+    await page.waitForSelector("#clarify");
+    await page.click('#clarify button[type="submit"]');
+    await page.waitForSelector(".reviewview", { timeout: 60000 });
+    await page.click('[data-act="finalize"]');
+    await page.waitForSelector(".reportview", { timeout: 30000 });
+    const cmp = await page.textContent(".doc");
+    assert.match(cmp, /Shell and Shell plc: side by side/);
+    assert.match(cmp, /does not judge which one is better placed/);
+    assert.ok(await page.locator(".h2h tbody tr").count() >= 2, "facts both companies have on record are set side by side");
+    await shot("r4-compare-full");
+
     assert.deepStrictEqual(errors, []);
     console.log("Keyless UI test passed.");
   } catch (e) {

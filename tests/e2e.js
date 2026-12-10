@@ -68,6 +68,28 @@ const shots = process.env.SHOTS || "";
     await page.waitForSelector(".reportview");
     step("Report saved in the browser and reopened; JSON download works");
 
+    await page.click('[data-act="home"]');
+    await page.fill('[name="company"]', "Shell");
+    await page.fill('[name="rival"]', "BP");
+    await page.click('label.chip:has(input[value="bcg"]) span');
+    await page.click('#intake button[type="submit"]');
+    await page.waitForSelector("#clarify");
+    assert.match(await page.textContent(".clarify"), /Compared with BP/);
+    await page.click('#clarify button[type="submit"]');
+    await page.waitForSelector(".reviewview", { timeout: 30000 });
+    await page.click('[data-act="finalize"]');
+    await page.waitForSelector(".reportview", { timeout: 30000 });
+    const cmp = await page.textContent(".doc");
+    assert.match(cmp, /Head to head/);
+    assert.match(cmp, /Sample point for BP/);
+    assert.ok(await page.locator("#fw-porter .versus tbody tr").count() === 5, "one row per force, a column per company");
+    assert.ok(await page.locator("#fw-bcg .bcgc circle.s1").count() >= 1, "both companies on one BCG chart");
+    assert.ok(await page.locator("#src-S101").count() === 1, "the second company's sources have their own numbers");
+    await page.click("#fw-porter .versus td.c1 .ditem >> nth=0");
+    assert.match(page.url(), /#f-b-porter-f1$/);
+    await shot("6-compare-full");
+    step("Two companies researched with one brief and set side by side");
+
     assert.deepStrictEqual(errors, []);
     console.log("All UI tests passed.");
   } catch (e) {

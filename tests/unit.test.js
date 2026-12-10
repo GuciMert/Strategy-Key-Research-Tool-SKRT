@@ -144,3 +144,53 @@ test("an unknown company gives a clear note instead of a wrong company", async (
   assert.strictEqual(r.results.length, 0);
   assert.match(r.notes.join(" "), /No open source recognised/);
 });
+
+// ---------- quota protection and comparison ----------
+function call(handler, body, headers) {
+  return new Promise((resolve) => {
+    const res = { setHeader() {}, end(s) { resolve({ status: res.statusCode, data: JSON.parse(s) }); } };
+    handler({ method: "POST", headers: headers || {}, body: body }, res);
+  });
+}
+
+test("past the daily AI budget the site's key is not used and the rule engine answers", async () => {
+  const env = { GEMINI_API_KEY: process.env.GEMINI_API_KEY, MOCK_AI: process.env.MOCK_AI, AI: process.env.AI_STEPS_PER_VISITOR_PER_DAY };
+  Object.assign(process.env, { GEMINI_API_KEY: "k".repeat(30), MOCK_AI: "", AI_STEPS_PER_VISITOR_PER_DAY: "0" });
+  const realFetch = global.fetch;
+  global.fetch = () => { throw new Error("the model must not be called"); };
+  try {
+    const r = await call(require("../api/step.js"), { step: "plan", brief: { company: "Shell", frameworks: ["swot"] } }, { "x-forwarded-for": "203.0.113.9" });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.data.engine, "rules");
+    assert.match(r.data.notice, /free AI allowance/);
+    assert.ok(r.data.queries.length > 0, "the visitor still gets a plan");
+  } finally {
+    global.fetch = realFetch;
+    process.env.GEMINI_API_KEY = env.GEMINI_API_KEY || ""; process.env.MOCK_AI = env.MOCK_AI || ""; process.env.AI_STEPS_PER_VISITOR_PER_DAY = env.AI || "";
+  }
+});
+
+test("daily budget counts per visitor and for the whole site", () => {
+  const { spend } = require("../lib/limit.js");
+  assert.strictEqual(spend("t", "1.1.1.1", 2, 3), "");
+  assert.strictEqual(spend("t", "1.1.1.1", 2, 3), "");
+  assert.strictEqual(spend("t", "1.1.1.1", 2, 3), "visitor");
+  assert.strictEqual(spend("t", "2.2.2.2", 2, 3), "");
+  assert.strictEqual(spend("t", "3.3.3.3", 2, 3), "site", "a third visitor finds the site budget spent");
+});
+
+test("comparison: the rule engine sets two companies side by side without picking a winner", () => {
+  const { engineStep } = require("../lib/engine.js");
+  const fw = (h) => ({ swot: { summary: "", gaps: [], findings: [{ id: "f1", slot: "strengths", headline: h, confidence: "high", sources: ["S1"] }] } });
+  const wd = (n, id, rev) => ({ id: id, title: "Wikidata: " + n, url: "https://www.wikidata.org/wiki/Q" + id, date: "", text: "The revenue of " + n + " was " + rev + " billion United States dollar in 2022. The industry of " + n + " is home appliances." });
+  const out = STEPS.synthesize.post(engineStep("synthesize", {
+    brief: cleanBrief({ company: "Alpha", frameworks: ["swot"] }), frameworks: fw("Alpha leads its home market"), sources: [wd("Alpha", "S1", "10")],
+    rival: { company: "Beta", companyLine: "", frameworks: fw("Beta leads in exports"), sources: [wd("Beta", "S101", "20")] }
+  }), { sources: [wd("Alpha", "S1", "10")], rival: { company: "Beta", sources: [wd("Beta", "S101", "20")] } });
+  const rev = out.comparison.find((x) => x.dimension === "Revenue");
+  assert.match(rev.a, /10 billion.*\[S1\]/);
+  assert.match(rev.b, /20 billion.*\[S101\]/);
+  assert.ok(out.comparison.every((x) => x.edge === "even"), "no winner without reasoning");
+  assert.match(out.title, /Alpha and Beta/);
+  assert.match(STEPS.synthesize.prompt({ brief: { company: "Alpha" }, frameworks: {}, sources: [], rival: { company: "Beta", frameworks: {}, sources: [] } }), /Company B: Beta/);
+});

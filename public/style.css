@@ -126,8 +126,8 @@ main { padding: 56px 32px 96px; width: 100%; max-width: 1184px; margin: 0 auto; 
 
 /* the document */
 .page { width: 100%; max-width: 880px; margin: 0 auto; border-collapse: collapse; }
-.page td { padding: 0; }
-.page thead, .page tfoot { display: none; }
+.page > tbody > tr > td { padding: 0; }
+.page > thead, .page > tfoot { display: none; }
 .doc { max-width: 880px; margin: 0 auto; background: #fffefb; border: 1px solid var(--line); border-radius: 4px; padding: 64px 72px; box-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 8px 24px rgba(0, 0, 0, .06); font-size: 15.5px; line-height: 1.65; }
 .doc h2 { font-family: var(--serif); font-size: 27px; margin: 0 0 8px; }
 .doc h3 { font-size: 16px; margin: 24px 0 8px; }
@@ -170,17 +170,33 @@ main { padding: 56px 32px 96px; width: 100%; max-width: 1184px; margin: 0 auto; 
 .r-high, .r-threat, .r-behind { border-left-color: var(--hi) !important; }
 .r-medium, .r-mixed, .r-some, .r-on-track { border-left-color: var(--mid) !important; }
 .r-low, .r-opportunity, .r-strong, .r-ahead { border-left-color: var(--lo) !important; }
-.porter { grid-template-columns: 1fr 1.1fr 1fr; grid-template-areas: ". entrants ." "suppliers rivalry buyers" ". substitutes ."; }
+/* Five forces: four boxes press on the rivalry in the middle, each with an arrow pointing in. */
+.porter { grid-template-columns: 1fr 1.1fr 1fr; grid-template-areas: ". entrants ." "suppliers rivalry buyers" ". substitutes ."; gap: 28px; }
+.porter .dbox, .columns .dbox { position: relative; }
+.porter .dbox::after, .columns .dbox::after { content: ""; position: absolute; border: 8px solid transparent; }
+.porter .d-entrants::after { left: 50%; bottom: -21px; margin-left: -8px; border-top: 11px solid #9a9aa3; border-bottom: 0; }
+.porter .d-substitutes::after { left: 50%; top: -21px; margin-left: -8px; border-bottom: 11px solid #9a9aa3; border-top: 0; }
+.porter .d-suppliers::after { top: 50%; right: -21px; margin-top: -8px; border-left: 11px solid #9a9aa3; border-right: 0; }
+.porter .d-buyers::after { top: 50%; left: -21px; margin-top: -8px; border-right: 11px solid #9a9aa3; border-left: 0; }
 .d-entrants { grid-area: entrants; } .d-suppliers { grid-area: suppliers; } .d-rivalry { grid-area: rivalry; background: var(--accent-soft); } .d-buyers { grid-area: buyers; } .d-substitutes { grid-area: substitutes; }
-.meter { display: flex; gap: 3px; }
+.meter { display: flex; gap: 3px; align-items: center; }
 .meter i { flex: 1; height: 4px; border-radius: 2px; background: #e4e4e7; }
+.meter b { font-size: 11px; font-weight: 600; color: var(--ink-2); margin-left: 5px; min-width: 52px; }
 .meter i.on.l0 { background: var(--lo); } .meter i.on.l1 { background: var(--mid); } .meter i.on.l2 { background: var(--hi); }
 .grid3 { grid-template-columns: repeat(3, 1fr); }
 .grid2 { grid-template-columns: repeat(2, 1fr); }
-.columns { grid-template-columns: repeat(3, 1fr); }
+.columns { grid-template-columns: repeat(3, 1fr); gap: 28px; }
+.columns .dbox:not(:last-child)::after { top: 50%; right: -21px; margin-top: -8px; border-left: 11px solid #9a9aa3; border-right: 0; }
 .quad { grid-template-columns: 24px 1fr 1fr; grid-template-rows: auto 1fr 1fr; position: relative; }
-.quad .qgrid { grid-column: 2 / 4; grid-row: 2 / 4; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.ax { font-size: 12px; color: var(--ink-3); }
+/* 2x2 matrices share their inner lines, like the matrix drawn on a whiteboard. */
+.quad .qgrid { grid-column: 2 / 4; grid-row: 2 / 4; display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line-2); border-radius: 12px; overflow: hidden; }
+.quad .qgrid .dbox { border: 0; border-radius: 0; padding: 16px; min-height: 128px; border-right: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); }
+.quad .qgrid .dbox:nth-child(2n) { border-right: 0; }
+.quad .qgrid .dbox:nth-child(n+3) { border-bottom: 0; }
+.ax { font-size: 12px; font-weight: 600; color: var(--ink-2); text-align: center; }
+.lv2 { background: #d6e7fc; } .lv1 { background: #ebf3fe; } .lv0 { background: #f7fafe; }
+.lvl { font-size: 11px; color: var(--ink-2); margin-top: -4px; }
+.dnote { grid-column: 2 / 4; font-size: 12px; color: var(--ink-3); }
 .ax.top { grid-row: 1; grid-column: 2; }
 .ax.top.r { grid-column: 3; }
 .ax.side { grid-column: 1; grid-row: 2; writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; }
@@ -269,7 +285,9 @@ dialog::backdrop { background: rgba(23, 23, 23, .3); }
   .doc { padding: 32px 20px; }
   .grid3, .columns, .bmc { grid-template-columns: 1fr; grid-template-areas: none; }
   .bmc .dbox { grid-area: auto; }
-  .porter { grid-template-columns: 1fr; grid-template-areas: "entrants" "suppliers" "rivalry" "buyers" "substitutes"; }
+  .porter { grid-template-columns: 1fr; grid-template-areas: "entrants" "suppliers" "rivalry" "buyers" "substitutes"; gap: 8px; }
+  .columns { gap: 8px; }
+  .porter .dbox::after, .columns .dbox::after { display: none; }
   .meta { grid-template-columns: 1fr 1fr; }
   .row { grid-template-columns: 1fr; }
   .seg { grid-template-columns: 1fr; }
@@ -281,13 +299,13 @@ dialog::backdrop { background: rgba(23, 23, 23, .3); }
   .noprint, .topbar, .foot, .reviewbar, .reportbar { display: none !important; }
   body, main { display: block; background: #fff; padding: 0; max-width: none; }
   .page { max-width: none; }
-  .page thead { display: table-header-group; }
-  .page tfoot { display: table-footer-group; }
-  .page thead td, .page tfoot td { height: 14mm; }
+  .page > thead { display: table-header-group; }
+  .page > tfoot { display: table-footer-group; }
+  .page > thead td, .page > tfoot td { height: 14mm; padding: 0; }
   .doc { box-shadow: none; border: none; background: #fff; padding: 0 16mm; max-width: none; }
   .fw { margin-bottom: 32px; }
   /* Only small blocks stay whole. Keeping whole findings together left pages half empty. */
-  .snapshot tr, .chart, .ev, .kpitable tr, .sources li { break-inside: avoid; }
+  .snapshot tr, .chart, .ev, .kpitable tr, .sources li, .h2h tr, .versus .ditem { break-inside: avoid; }
   h1, h2, h3, h4, .fmeta { break-after: avoid; }
   p, li { orphans: 3; widows: 3; }
   .cite { background: none; border: 1px solid var(--line-2); }
@@ -296,3 +314,40 @@ dialog::backdrop { background: rgba(23, 23, 23, .3); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .kpitable th.n { font-family: var(--sans); }
 .modehint { font-size: 0.875rem; color: var(--ink-3); margin-top: 0.75rem; max-width: 60ch; }
+
+/* BCG bubble chart */
+.bcgc svg { display: block; width: 100%; height: auto; font-family: var(--sans); }
+.bcgc .bf { fill: #fff; stroke: var(--line-2); }
+.bcgc .bm { stroke: var(--line-2); stroke-dasharray: 4 4; }
+.bcgc .bq { font-size: 13px; font-weight: 700; fill: var(--ink); }
+.bcgc .bqh, .bcgc .bt, .bcgc .bn { font-size: 11px; fill: var(--ink-3); }
+.bcgc .ba { font-size: 12px; font-weight: 600; fill: var(--ink-2); }
+.bcgc .bl { font-size: 12px; font-weight: 600; fill: var(--ink); text-anchor: middle; }
+.bcgc .bn { text-anchor: middle; }
+.bcgc .bb { stroke: #fff; stroke-width: 2; transition: opacity .15s var(--ease); }
+.bcgc .bb.s0 { fill: var(--viz); } .bcgc .bb.s1 { fill: var(--viz-neg); }
+.bcgc .bb.weak { fill-opacity: .18; stroke-dasharray: 4 3; }
+.bcgc .bb.weak.s0 { stroke: var(--viz); } .bcgc .bb.weak.s1 { stroke: var(--viz-neg); }
+.bcgc a:hover .bb { opacity: .75; }
+.bcgc a:hover .bl { text-decoration: underline; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--ink-2); margin-bottom: 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 50%; background: var(--viz); }
+.legend i.s1 { background: var(--viz-neg); }
+.legend i.weak { background: none; border: 1.5px dashed var(--ink-3); }
+
+/* comparison of two companies */
+.versus, .h2h { width: 100%; border-collapse: collapse; table-layout: fixed; font-family: var(--sans); font-size: 13.5px; margin: 24px 0; }
+.versus th, .versus td, .h2h th, .h2h td { text-align: left; vertical-align: top; padding: 12px 12px 12px 0; border-bottom: 1px solid var(--line); }
+.versus thead th, .h2h thead th { border-bottom: 1px solid var(--line-2); font-size: 14px; }
+.versus tbody th, .h2h tbody th { width: 22%; font-weight: 700; }
+.versus th:first-child, .h2h th:first-child { width: 22%; }
+.versus tbody th small { display: block; font-weight: 400; font-size: 12px; color: var(--ink-3); }
+.versus td .ditem { margin-bottom: 6px; }
+.versus td .meter { max-width: 180px; margin-bottom: 8px; }
+.h2h td { padding-left: 10px; }
+.h2h td.edge { background: var(--ok-bg); }
+th.c0 i, th.c1 i, h3.co i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #257de0; margin-right: 8px; }
+th.c1 i, h3.co.c1 i { background: #f47230; }
+h3.co { margin: 32px 0 12px; font-size: 18px; }
+.lead.vs { margin-top: 8px; font-size: 15px; }
