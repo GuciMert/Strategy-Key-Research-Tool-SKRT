@@ -52,6 +52,7 @@ test("every step builds a prompt from a minimal payload", () => {
 });
 
 test("model JSON is parsed even inside code fences", () => {
+  assert.deepStrictEqual(parseJSON('{"a":[1,2,],"b":{"c":"x, }",},}'), { a: [1, 2], b: { c: "x, }" } }, "trailing commas are repaired");
   assert.deepStrictEqual(parseJSON("```json\n{\"a\":1}\n```"), { a: 1 });
   assert.deepStrictEqual(parseJSON("Here you go: {\"a\":2} thanks"), { a: 2 });
 });
