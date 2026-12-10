@@ -10,9 +10,10 @@
   }
   // Escape, then turn [S3] or [S3, S5] into citation links that open the source.
   function cited(text, run) {
-    return esc(text).replace(/\[((?:S\d+(?:,\s*)?)+)\]/g, (m, ids) => ids.split(/,\s*/).map((id) => sourceById(run, id) ? cite(id) : "").join(""));
+    return esc(text).replace(/\[((?:S\d+(?:,\s*)?)+)\]/g, (m, ids) => ids.split(/,\s*/).map((id) => { const s = sourceById(run, id); return s ? cite(id, s.title) : ""; }).join(""));
   }
-  const cite = (id) => '<a class="cite" href="#src-' + id + '" title="Source ' + id + '">' + id.slice(1) + "</a>";
+  // A citation jumps to its entry in the source list, where the title opens the page itself.
+  const cite = (id, title) => '<a class="cite" href="#src-' + id + '" title="' + esc("Source " + id.slice(1) + (title ? ": " + title : "")) + '">' + id.slice(1) + "</a>";
   const allSources = (run) => run.sources.concat(run.rival ? run.rival.sources : []);
   const sourceById = (run, id) => allSources(run).find((s) => s.id === id);
   const fid = (run, fwKey, f) => "f-" + (run.tag ? slug(run.tag) + "-" : "") + fwKey + "-" + esc(f.id);
@@ -162,7 +163,7 @@
       if (!s) return "";
       // When the headline already is the quote (rule-based mode), printing it twice only adds noise.
       const same = SW.norm(e.quote) === SW.norm(f.headline);
-      return '<figure class="ev ' + slug(e.check) + '">' + (same ? "" : "<blockquote>" + esc(e.quote) + "</blockquote>") + "<figcaption>" + cite(s.id) + " " +
+      return '<figure class="ev ' + slug(e.check) + '">' + (same ? "" : "<blockquote>" + esc(e.quote) + "</blockquote>") + "<figcaption>" + cite(s.id, s.title) + " " +
         '<a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(clip(s.title, 90)) + "</a>" + (s.date ? " · " + esc(s.date) : "") +
         (e.check === "missing" ? " " + mark("ask", "Not found in source text", "warn", "Not found in source text") : e.check === "close" ? ' <span class="badge">Close match</span>' : "") + "</figcaption></figure>";
     }).join("");
@@ -294,7 +295,7 @@
           syn.comparison.map((x) => "<tr><th>" + esc(x.dimension) + "</th>" + ["a", "b"].map((k) => '<td' + (x.edge === k ? ' class="edge"' : "") + ">" + cited(x[k], run) + (x.edge === k ? ' <span class="badge ok">Better placed</span>' : "") + "</td>").join("") + "</tr>").join("") + "</tbody></table>";
       }
       if (syn.snapshot.length) {
-        h += '<h3>Company snapshot</h3><table class="snapshot"><tbody>' + syn.snapshot.map((x) => "<tr><th>" + esc(x.label) + "</th><td>" + esc(x.value) + " " + (x.source ? cite(x.source) : "") +
+        h += '<h3>Company snapshot</h3><table class="snapshot"><tbody>' + syn.snapshot.map((x) => "<tr><th>" + esc(x.label) + "</th><td>" + esc(x.value) + " " + (x.source ? cite(x.source, (sourceById(run, x.source) || {}).title) : "") +
           (x.check === "missing" ? " " + mark("ask", "Not found in source text", "warn", "Not found in source text") : "") + "</td></tr>").join("") + "</tbody></table>";
       }
       h += "</section>";
@@ -327,7 +328,7 @@
       "</ul><p>With a Gemini key in Settings, an AI model writes the analysis from the same sources.</p><ul>" + counts + "</ul>" :
       "<p>The agent planned web searches for each framework, read the pages it found, wrote a first analysis, reviewed its own draft for unsupported claims and gaps, ran follow-up searches and revised" +
       (run.feedback ? ", then applied the reader's feedback" : "") + (B ? ". It did this for each company separately, with the same brief, and then compared the two" : "") + (run.mixed ? ". The free AI allowance ran out part way, so the rule-based engine finished the remaining steps" : "") + ". Every quote was checked against the text of its source by the software, not by the AI.</p><ul>" + counts + "</ul>") + "</section>";
-    const srcList = (r) => "<ol>" + r.sources.map((s) => '<li id="src-' + s.id + '"><span class="sid">' + s.id + "</span> " + esc(s.title) + (s.date ? " (" + esc(s.date) + ")" : "") + '<br><a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.url) + "</a></li>").join("") + "</ol>";
+    const srcList = (r) => "<ol>" + r.sources.map((s) => '<li id="src-' + s.id + '"><span class="sid">' + s.id.slice(1) + '</span><a class="stitle" href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.title) + "</a>" + (s.date ? " (" + esc(s.date) + ")" : "") + '<br><a class="surl" href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.url) + "</a></li>").join("") + "</ol>";
     h += '<section class="front sources"><h2>Sources</h2>' + (B ? "<h3>" + esc(b.company) + "</h3>" + srcList(run) + "<h3>" + esc(B.brief.company) + "</h3>" + srcList(B) : srcList(run)) + "</section>";
     return h + "</article></td></tr></tbody></table>";
   }

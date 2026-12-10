@@ -5,6 +5,6 @@
   "functions": {
     "api/step.js": { "maxDuration": 60 },
     "api/search.js": { "maxDuration": 60 },
-    "api/pdf.js": { "maxDuration": 60, "includeFiles": "{node_modules/@sparticuz/chromium/bin/**,public/style.css}" }
+    "api/pdf.js": { "maxDuration": 60, "includeFiles": "{node_modules/@sparticuz/chromium/bin/**,public/style.css,lib/fonts/**}" }
   }
 }
