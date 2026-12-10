@@ -21,10 +21,27 @@
   const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
   const SUPPORT = {
-    verified: ["Quote found in source", "ok"],
-    unverified: ["Quote not found in source", "warn"],
-    unsupported: ["No source, treat as hypothesis", "hyp"]
+    verified: ["Quote found in source", "ok", "check"],
+    unverified: ["Quote not found in source", "warn", "ask"],
+    unsupported: ["No source, treat as hypothesis", "hyp", "wave"]
   };
+  // Pen marks, the way an analyst annotates a printed report. Drawn slightly off true so they do not read as icons.
+  const MARKS = {
+    bang: "M8.3 2.4c-.3 2.6-.5 5-.4 7.5M7.9 13.1v.2",
+    plus: "M8.2 3c-.3 3.3-.2 6.6 0 10M3 8.3c3.3-.4 6.6-.4 10-.1",
+    pm: "M8.1 2.4c-.2 2.3-.1 4.6 0 7M4 6.1c2.7-.3 5.3-.3 8 0M4 13.1c2.7-.3 5.3-.3 8-.1",
+    up: "M8.1 13.5c-.3-3.6-.2-7.2 0-10.6M4.2 6.7c1.4-1.2 2.7-2.5 3.9-3.9 1.1 1.4 2.4 2.7 3.8 3.8",
+    check: "M3 8.7c1.3 1.2 2.4 2.5 3.3 3.9 1.8-3.4 4-6.3 6.8-8.9",
+    ask: "M5.2 5.5c.2-3.7 5.9-3.6 5.6-.2-.2 2.3-2.9 2.3-2.9 4.7M7.9 13.1v.2",
+    wave: "M2.8 9c1.6-2.7 3.4-2.7 5.1 0s3.5 2.6 5.2-.1"
+  };
+  // Rating word to mark: the shape says the level, the colour (from ratingClass) says good or bad.
+  const RMARK = { Threat: "bang", Opportunity: "plus", Mixed: "pm", High: "up", Strong: "up", Ahead: "up", Medium: "up flat", Some: "up flat", "On track": "up flat", Low: "up down", Little: "up down", Behind: "up down" };
+  // The word stays in the page for screen readers, search and copy; only the eye gets the mark.
+  const mark = (name, label, cls, show) => '<span class="mk ' + name.replace(/^\S+/, "") + " " + (cls || "") + '" title="' + esc(label) + '"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="' + MARKS[name.split(" ")[0]] + '"/></svg>' +
+    (show ? esc(show) : '<span class="sr">' + esc(label) + "</span>") + "</span>";
+  const rmark = (fw, r, word) => (RMARK[r] ? mark(RMARK[r], (fw.rating ? fw.rating.label + ": " : "") + r, ratingClass(r), word && r) : '<span class="badge">' + esc(r) + "</span>");
+  const conf = (c) => { const n = { high: 3, medium: 2, low: 1 }[c] || 0; return '<span class="conf" title="Confidence: ' + esc(c) + '">' + [1, 2, 3].map((i) => "<i" + (i <= n ? ' class="on"' : "") + "></i>").join("") + '<span class="sr">Confidence: ' + esc(c) + "</span></span>"; };
   const ratingClass = (r) => "r-" + slug(r || "none");
 
   // ---------- diagrams ----------
@@ -129,7 +146,7 @@
       const ch = v !== null && p !== null && p !== 0 ? ((v - p) / Math.abs(p)) * 100 : null;
       return "<tr><td><a href=\"#" + fid(run, fwKey, f) + '">' + esc(clip(f.headline, 90)) + '</a></td><td class="n">' + esc([m.value, m.unit].filter(Boolean).join(" ") || "–") + "</td><td>" + esc(m.period || "–") +
         '</td><td class="n">' + (ch === null ? "–" : '<span class="' + (ch >= 0 ? "up" : "down") + '">' + (ch >= 0 ? "+" : "") + ch.toFixed(1) + "%</span>") + '</td><td class="n">' + esc(m.target || "–") + "</td><td>" +
-        (f.rating ? '<span class="badge ' + ratingClass(f.rating) + '">' + esc(f.rating) + "</span>" : "") + "</td></tr>";
+        (f.rating ? rmark(FW[fwKey], f.rating, true) : "") + "</td></tr>";
     }).join("");
     return '<table class="kpitable"><thead><tr><th>Indicator</th><th class="n">Latest</th><th>Period</th><th class="n">vs previous</th><th class="n">Target</th><th>Status</th></tr></thead><tbody>' +
       (rows || '<tr><td colspan="6" class="dempty">No reported KPIs found</td></tr>') + "</tbody></table>";
@@ -147,11 +164,11 @@
       const same = SW.norm(e.quote) === SW.norm(f.headline);
       return '<figure class="ev ' + slug(e.check) + '">' + (same ? "" : "<blockquote>" + esc(e.quote) + "</blockquote>") + "<figcaption>" + cite(s.id) + " " +
         '<a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(clip(s.title, 90)) + "</a>" + (s.date ? " · " + esc(s.date) : "") +
-        (e.check === "missing" ? ' <span class="badge warn">Not found in source text</span>' : e.check === "close" ? ' <span class="badge">Close match</span>' : "") + "</figcaption></figure>";
+        (e.check === "missing" ? " " + mark("ask", "Not found in source text", "warn", "Not found in source text") : e.check === "close" ? ' <span class="badge">Close match</span>' : "") + "</figcaption></figure>";
     }).join("");
     return '<article class="finding" id="' + fid(run, fwKey, f) + '">' +
-      '<div class="fmeta"><span>' + esc(slot ? slot.title : f.slot) + "</span>" + (f.rating ? '<span class="badge ' + ratingClass(f.rating) + '">' + esc(f.rating) + "</span>" : "") +
-      '<span class="badge ' + SUPPORT[sup][1] + '">' + SUPPORT[sup][0] + '</span><span class="conf">Confidence: ' + esc(f.confidence) + "</span></div>" +
+      '<div class="fmeta"><span>' + esc(slot ? slot.title : f.slot) + "</span>" + (f.rating ? rmark(fw, f.rating) : "") +
+      mark(SUPPORT[sup][2], SUPPORT[sup][0], SUPPORT[sup][1]) + conf(f.confidence) + "</div>" +
       "<h4>" + esc(f.headline) + "</h4>" +
       (f.metric && f.metric.value ? '<p class="metric">' + esc([f.metric.value, f.metric.unit].join(" ")) + (f.metric.period ? " · " + esc(f.metric.period) : "") + (f.metric.target ? " · target " + esc(f.metric.target) : "") + "</p>" : "") +
       "<p>" + cited(f.explanation, run) + "</p>" + ev +
@@ -193,8 +210,8 @@
     if (fwKey === "pestel") {
       const rows = fw.slots.map((s) => { const fs = a.findings.filter((f) => f.slot === s.key); return { s: s, t: fs.filter((f) => f.rating === "Threat").length, o: fs.filter((f) => f.rating === "Opportunity").length, m: fs.filter((f) => f.rating === "Mixed").length }; });
       const max = Math.max(1, ...rows.map((r) => Math.max(r.t, r.o)));
-      return '<figure class="chart"><figcaption><b>Threats and opportunities by factor</b><span>Number of findings' + (rows.some((r) => r.m) ? "; mixed ones are counted at the right" : "") + '</span></figcaption><div class="bars div"><div class="brow head"><span class="bl"></span><span class="bt l">Threats</span><span class="bt">Opportunities</span><span class="bv"></span></div>' +
-        rows.map((r) => '<div class="brow" title="' + esc(r.s.title + ": " + r.t + " threat, " + r.o + " opportunity, " + r.m + " mixed") + '"><span class="bl">' + esc(r.s.title) + '</span><span class="bt l"><em>' + (r.t || "") + "</em>" + (r.t ? '<i class="neg" style="width:' + (r.t / max * 80) + '%"></i>' : "") + '</span><span class="bt">' + (r.o ? '<i style="width:' + (r.o / max * 80) + '%"></i>' : "") + "<em>"  + (r.o || "") + '</em></span><span class="bv">' + (r.m ? r.m + " mixed" : "") + "</span></div>").join("") + "</div></figure>";
+      return '<figure class="chart"><figcaption><b>Threats and opportunities by factor</b><span>Number of findings</span></figcaption><div class="bars div"><div class="brow head"><span class="bl"></span><span class="bt l">Threats</span><span class="bt">Opportunities</span><span class="bv">' + (rows.some((r) => r.m) ? "Mixed" : "") + "</span></div>" +
+        rows.map((r) => '<div class="brow" title="' + esc(r.s.title + ": " + r.t + " threat, " + r.o + " opportunity, " + r.m + " mixed") + '"><span class="bl">' + esc(r.s.title) + '</span><span class="bt l"><em>' + (r.t || "") + "</em>" + (r.t ? '<i class="neg" style="width:' + (r.t / max * 80) + '%"></i>' : "") + '</span><span class="bt">' + (r.o ? '<i style="width:' + (r.o / max * 80) + '%"></i>' : "") + "<em>"  + (r.o || "") + '</em></span><span class="bv">' + (r.m || "") + "</span></div>").join("") + "</div></figure>";
     }
     const rows = fw.slots.map((s) => { const n = a.findings.filter((f) => f.slot === s.key).length; return { label: s.title, v: n, text: n ? String(n) : "none" }; });
     // A chart of equal bars says nothing, so it is left out.
@@ -278,12 +295,18 @@
       }
       if (syn.snapshot.length) {
         h += '<h3>Company snapshot</h3><table class="snapshot"><tbody>' + syn.snapshot.map((x) => "<tr><th>" + esc(x.label) + "</th><td>" + esc(x.value) + " " + (x.source ? cite(x.source) : "") +
-          (x.check === "missing" ? ' <span class="badge warn">Not found in source text</span>' : "") + "</td></tr>").join("") + "</tbody></table>";
+          (x.check === "missing" ? " " + mark("ask", "Not found in source text", "warn", "Not found in source text") : "") + "</td></tr>").join("") + "</tbody></table>";
       }
       h += "</section>";
     }
     if (nSources) h += '<section class="front evidence"><h2>Evidence base</h2>' + (B ? '<div class="charts two">' + [[run, analyses], [B, analysesB]].map(([r, an]) => hbars(r.brief.company + ": sources read, by kind", r.sources.length + " sources, " + stats(r, an).total + " findings", kindRows(r))).join("") + "</div>" : evidenceCharts(run, analyses, fws)) + "</section>";
     h += '<nav class="toc"><span>Frameworks</span>' + fws.map((k) => '<a href="#fw-' + k + '">' + esc(FW[k].name) + "</a>").join("") + "</nav>";
+    // One line that explains the marks, with only the ones this report can show.
+    const vals = fws.flatMap((k) => (FW[k].rating ? FW[k].rating.values : []));
+    h += '<p class="key"><span>Marks</span>' + (vals.includes("Threat") ? mark("bang", "Threat", "r-threat", "threat") + mark("plus", "Opportunity", "r-opportunity", "opportunity") + mark("pm", "Mixed", "r-mixed", "mixed") : "") +
+      (vals.some((v) => /^(High|Strong|Ahead)$/.test(v)) ? mark("up", "High", "", "high") + mark("up flat", "Medium", "", "medium") + mark("up down", "Low", "", "low") : "") +
+      mark("check", SUPPORT.verified[0], "ok", "quote found in its source") + mark("ask", SUPPORT.unverified[0], "warn", "quote not found") + mark("wave", SUPPORT.unsupported[0], "hyp", "no source, a hypothesis") +
+      '<span class="mk">' + conf("high").replace(/<span class="sr">.*?<\/span>/, "") + "confidence</span></p>";
     h += fws.map((k) => B && analysesB[k] ? compareSection(k, [{ run: run, a: analyses[k] }, { run: B, a: analysesB[k] }], opts && opts.notes ? opts.notes(k) : "") : frameworkSection(k, analyses[k], run, opts && opts.notes ? opts.notes(k) : "")).join("");
 
     if (syn) {

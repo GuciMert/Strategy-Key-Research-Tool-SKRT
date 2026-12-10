@@ -176,8 +176,15 @@ main { padding: 56px 32px 96px; width: 100%; max-width: 1184px; margin: 0 auto; 
 .r-medium, .r-mixed, .r-some, .r-on-track { --r: var(--mid); }
 .r-low, .r-opportunity, .r-strong, .r-ahead { --r: var(--lo); }
 .ditem[class*="r-"] { border-left-color: var(--r); }
-/* A rating badge carries its level as a dot; a coloured left edge on a rounded pill read as a stray bracket. */
-.badge[class*="r-"]::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--r); margin-right: 6px; vertical-align: 1px; }
+/* pen marks */
+.mk { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); vertical-align: middle; }
+.mk svg { width: 16px; height: 16px; flex: none; fill: none; color: var(--r, currentColor); stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; transform: rotate(-4deg); }
+.mk.flat svg { transform: rotate(86deg); } .mk.down svg { transform: rotate(176deg); }
+.mk.ok svg { color: var(--ok); } .mk.warn svg { color: var(--warn); } .mk.hyp svg { color: var(--hyp); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin: -24px 0 40px !important; font: 12px var(--sans); color: var(--ink-3); }
+.key .mk { color: inherit; }
+.key .conf { margin: 0 2px 0 0; }
 /* Five forces: four boxes press on the rivalry in the middle, each with an arrow pointing in. */
 .porter { grid-template-columns: 1fr 1.1fr 1fr; grid-template-areas: ". entrants ." "suppliers rivalry buyers" ". substitutes ."; gap: 28px; }
 .porter .dbox, .columns .dbox { position: relative; }
@@ -227,7 +234,10 @@ main { padding: 56px 32px 96px; width: 100%; max-width: 1184px; margin: 0 auto; 
 .finding { border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; background: #fff; scroll-margin-top: 140px; }
 .finding:target { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .fmeta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--ink-3); margin-bottom: 8px; font-family: var(--sans); }
-.conf { margin-left: auto; }
+.conf { margin-left: auto; display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+.conf i { width: 3px; border-radius: 1px; background: var(--line-2); height: 4px; }
+.conf i:nth-child(2) { height: 8px; } .conf i:nth-child(3) { height: 12px; }
+.conf i.on { background: var(--ink-2); }
 .finding h4 { font-family: var(--serif); font-size: 18px; line-height: 1.3; margin-bottom: 8px; }
 .finding p { font-size: 15px; }
 .metric { font-family: var(--mono); font-size: 14px !important; color: var(--accent); }
@@ -272,9 +282,9 @@ main { padding: 56px 32px 96px; width: 100%; max-width: 1184px; margin: 0 auto; 
 .bars.div .brow { grid-template-columns: minmax(96px, 24%) 1fr 1fr 9ch; gap: 2px 0; }
 .bars.div .bl { padding-right: 12px; }
 .bars.div .bt.l { justify-content: flex-end; border-right: 1px solid var(--line-2); }
-.bars.div .bt.l i { border-radius: 4px 0 0 4px; background: var(--viz-neg); }
+.bars.div .bt.l i { border-radius: 4px 0 0 4px; background: var(--hi); }
 .bars.div em { font: 12px var(--mono); font-style: normal; color: var(--ink-2); padding: 0 6px; }
-.bars.div .head .bt { height: auto; font-size: 12px; color: var(--ink-3); border: none; padding: 0 6px; }
+.bars.div .head .bt, .bars.div .head .bv { height: auto; font: 12px var(--sans); color: var(--ink-3); border: none; padding: 0 6px; }
 .bars.div .bv { width: 9ch; }
 .evidence h2 { font-size: 20px !important; font-family: var(--sans) !important; }
 
