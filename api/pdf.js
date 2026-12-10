@@ -28,7 +28,7 @@ module.exports = async function handler(req, res) {
     try { doc = R.render(run); } catch (e) { return send(res, 400, { error: "This report could not be read" }); }
     // The report data comes from the visitor's browser, so the page may load nothing and run nothing: text and inline styles only.
     const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">' +
-      "<title>" + R.esc(String((run.brief || {}).company || "Strategy report")) + "</title><style>" + css + '</style></head><body><main><section class="reportview">' + doc + "</section></main></body></html>";
+      "<title>" + R.esc(String((run.synthesis || {}).title || (run.brief || {}).company || "Strategy report")) + "</title><style>" + css + '</style></head><body><main><section class="reportview">' + doc + "</section></main></body></html>";
     try { browser = await launch(); } catch (e) { return send(res, 501, { error: "PDF download is not set up on this server" }); }
     const page = await browser.newPage();
     await page.setOfflineMode(true);
