@@ -1,6 +1,6 @@
 "use strict";
 // Local server: serves public/ and the two API routes, the same way Vercel does.
-// Run: node server.js   (MOCK_AI=1 node server.js runs without any API key)
+// Run: npm start. It lives in scripts/ so Vercel does not mistake it for the app's entry point.
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -10,9 +10,9 @@ for (const line of (fs.existsSync(".env") ? fs.readFileSync(".env", "utf8") : ""
   if (m && !process.env[m[1]]) process.env[m[1]] = m[2];
 }
 
-const routes = { "/api/step": require("./api/step.js"), "/api/search": require("./api/search.js") };
+const routes = { "/api/step": require("../api/step.js"), "/api/search": require("../api/search.js") };
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
-const root = path.join(__dirname, "public");
+const root = path.join(__dirname, "..", "public");
 
 http.createServer((req, res) => {
   const url = new URL(req.url, "http://x");

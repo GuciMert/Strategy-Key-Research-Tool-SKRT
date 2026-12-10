@@ -8,7 +8,7 @@ const PORT = 3123;
 const shots = process.env.SHOTS || "";
 
 (async () => {
-  const srv = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], { env: { ...process.env, MOCK_AI: "1", PORT: String(PORT) }, stdio: "pipe" });
+  const srv = spawn(process.execPath, [path.join(__dirname, "..", "scripts", "dev-server.js")], { env: { ...process.env, MOCK_AI: "1", PORT: String(PORT) }, stdio: "pipe" });
   await new Promise((r) => srv.stdout.once("data", r));
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

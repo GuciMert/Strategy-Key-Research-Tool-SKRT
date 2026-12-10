@@ -9,7 +9,7 @@ const shots = process.env.SHOTS || "";
 
 (async () => {
   const env = { ...process.env, PORT: String(PORT), MOCK_AI: "", GEMINI_API_KEY: "", TAVILY_API_KEY: "" };
-  const srv = spawn(process.execPath, ["-r", path.join(__dirname, "stub-fetch.js"), path.join(__dirname, "..", "server.js")], { env: env, stdio: "pipe" });
+  const srv = spawn(process.execPath, ["-r", path.join(__dirname, "stub-fetch.js"), path.join(__dirname, "..", "scripts", "dev-server.js")], { env: env, stdio: "pipe" });
   await new Promise((r) => srv.stdout.once("data", r));
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

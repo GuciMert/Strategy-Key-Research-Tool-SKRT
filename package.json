@@ -1,13 +1,13 @@
 {
   "name": "strategy-workshop",
   "version": "1.0.0",
-  "description": "An AI research agent that studies any company on the web and writes a cited strategy report",
+  "description": "Researches any company from public sources and writes a cited strategy report",
   "private": true,
   "license": "MIT",
   "engines": { "node": ">=20" },
   "scripts": {
-    "start": "node server.js",
-    "mock": "MOCK_AI=1 node server.js",
+    "start": "node scripts/dev-server.js",
+    "mock": "MOCK_AI=1 node scripts/dev-server.js",
     "test": "node --test tests/unit.test.js",
     "test:ui": "node tests/e2e.js && node tests/e2e-rules.js"
   }

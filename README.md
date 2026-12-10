@@ -69,6 +69,7 @@ api/step.js     one thinking step: rule engine, or Gemini when a key exists
 lib/open.js     Wikipedia, Wikidata, World Bank, SEC EDGAR and GDELT clients
 lib/engine.js   the rule-based analysis engine
 lib/steps.js    AI prompts and output cleaning
+scripts/dev-server.js  local server for npm start (Vercel does not use it)
 tests/          unit tests and two browser flows
 ```
 

@@ -1,5 +1,5 @@
 // Test stand-in for the open data hosts, shaped like their real answers. Invented sample content.
-// Used by the unit tests and preloaded into the server for the browser test: node -r ./tests/stub-fetch.js server.js
+// Used by the unit tests and preloaded into the server for the browser test: node -r ./tests/stub-fetch.js scripts/dev-server.js
 process.env.GDELT_GAP_MS = "0";
 const q = (id, y, amount, unit) => ({ rank: "normal", mainsnak: { datavalue: { value: { amount: amount, unit: unit ? "http://www.wikidata.org/entity/" + unit : "1" } } }, qualifiers: { P585: [{ datavalue: { value: { time: "+" + y + "-00-00T00:00:00Z" } } }] } });
 const item = (id) => ({ rank: "normal", mainsnak: { datavalue: { value: { id: id } } } });
