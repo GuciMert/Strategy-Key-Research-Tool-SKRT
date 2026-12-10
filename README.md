@@ -2,6 +2,8 @@
 
 Type a company name, pick the strategy frameworks you need, and get a cited report you can save as a PDF. The tool looks the company up in public sources, sorts the evidence under each framework heading, reviews its own gaps, asks for your comments, and then writes the final report. Every finding links to the sentence it came from.
 
+**Live demo:** https://strategy-key-research-tool-skrt.vercel.app
+
 It runs **without any API key**. An AI model is an optional layer on top.
 
 ![Report cover and executive summary](docs/report.png)
