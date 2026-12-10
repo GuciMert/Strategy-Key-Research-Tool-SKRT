@@ -80,7 +80,8 @@ main { padding: 56px 32px 96px; width: 100%; max-width: 1184px; margin: 0 auto; 
 .foundlist li { padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--ink-2); }
 .foundlist b { display: block; font-size: 12px; font-weight: 600; color: var(--accent); }
 .q { border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 16px 20px; margin: 24px 0 0; }
-.q legend { font-weight: 700; padding: 0 4px; margin-left: -4px; }
+.q legend { float: left; width: 100%; padding: 0; margin-bottom: 4px; font-weight: 700; }
+.q legend + * { clear: both; }
 .q .hint { margin: 0 0 12px; }
 .othertext { width: 200px; padding: 4px 12px; }
 .rec { margin: 0 0 12px; padding-left: 20px; color: var(--ink-2); }
@@ -167,9 +168,12 @@ main { padding: 56px 32px 96px; width: 100%; max-width: 1184px; margin: 0 auto; 
 .ditem.s-unsupported { border-left-style: dashed; }
 .ditem.s-unverified { background: var(--warn-bg); }
 .dr { display: block; font-size: 11px; color: var(--ink-3); }
-.r-high, .r-threat, .r-behind { border-left-color: var(--hi) !important; }
-.r-medium, .r-mixed, .r-some, .r-on-track { border-left-color: var(--mid) !important; }
-.r-low, .r-opportunity, .r-strong, .r-ahead { border-left-color: var(--lo) !important; }
+.r-high, .r-threat, .r-behind { --r: var(--hi); }
+.r-medium, .r-mixed, .r-some, .r-on-track { --r: var(--mid); }
+.r-low, .r-opportunity, .r-strong, .r-ahead { --r: var(--lo); }
+.ditem[class*="r-"] { border-left-color: var(--r); }
+/* A rating badge carries its level as a dot; a coloured left edge on a rounded pill read as a stray bracket. */
+.badge[class*="r-"]::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--r); margin-right: 6px; vertical-align: 1px; }
 /* Five forces: four boxes press on the rivalry in the middle, each with an arrow pointing in. */
 .porter { grid-template-columns: 1fr 1.1fr 1fr; grid-template-areas: ". entrants ." "suppliers rivalry buyers" ". substitutes ."; gap: 28px; }
 .porter .dbox, .columns .dbox { position: relative; }
@@ -223,7 +227,7 @@ main { padding: 56px 32px 96px; width: 100%; max-width: 1184px; margin: 0 auto; 
 .finding h4 { font-family: var(--serif); font-size: 18px; line-height: 1.3; margin-bottom: 8px; }
 .finding p { font-size: 15px; }
 .metric { font-family: var(--mono); font-size: 14px !important; color: var(--accent); }
-.badge { display: inline-block; font: 12px/20px var(--sans); border-radius: 6px; padding: 0 8px; background: var(--raised); color: var(--ink-2); border-left: 3px solid transparent; }
+.badge { display: inline-block; font: 12px/20px var(--sans); border-radius: 6px; padding: 0 8px; background: var(--raised); color: var(--ink-2); }
 .badge.ok { background: var(--ok-bg); color: var(--ok); }
 .badge.warn { background: var(--warn-bg); color: var(--warn); }
 .badge.hyp { background: var(--hyp-bg); color: var(--hyp); }
@@ -244,12 +248,13 @@ main { padding: 56px 32px 96px; width: 100%; max-width: 1184px; margin: 0 auto; 
 .sources a { color: var(--ink-3); }
 
 /* charts: one hue for magnitude, a lighter step of it for the earlier year, a warm pole only for threats */
-.chart { --viz: #257de0; --viz-2: #a9c8f2; --viz-neg: #f47230; margin: 24px 0; padding: 16px 20px; background: #fff; border: 1px solid var(--line); border-radius: 12px; font-family: var(--sans); break-inside: avoid; }
+.chart { --viz: var(--accent); --viz-2: #b9cbe2; --viz-neg: #f47230; margin: 24px 0; padding: 16px 20px; background: #fff; border: 1px solid var(--line); border-radius: 12px; font-family: var(--sans); break-inside: avoid; }
 .chart figcaption { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; margin-bottom: 12px; font-size: 13px; }
 .chart figcaption b { font-weight: 700; color: var(--ink); }
 .chart figcaption span { color: var(--ink-3); font-size: 12px; }
 .charts.two { grid-template-columns: 1fr 1fr; gap: 16px; }
 .charts .chart { margin: 0; }
+.charts.two .brow { grid-template-columns: minmax(0, 42%) 1fr auto; }
 .bars { display: grid; gap: 8px; }
 .brow { display: grid; grid-template-columns: minmax(96px, 30%) 1fr auto; gap: 12px; align-items: center; font-size: 13px; }
 .bl { color: var(--ink-2); }
@@ -347,7 +352,7 @@ dialog::backdrop { background: rgba(23, 23, 23, .3); }
 .versus td .meter { max-width: 180px; margin-bottom: 8px; }
 .h2h td { padding-left: 10px; }
 .h2h td.edge { background: var(--ok-bg); }
-th.c0 i, th.c1 i, h3.co i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #257de0; margin-right: 8px; }
+th.c0 i, th.c1 i, h3.co i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); margin-right: 8px; }
 th.c1 i, h3.co.c1 i { background: #f47230; }
 h3.co { margin: 32px 0 12px; font-size: 18px; }
 .lead.vs { margin-top: 8px; font-size: 15px; }
