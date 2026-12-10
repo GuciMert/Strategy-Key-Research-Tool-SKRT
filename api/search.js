@@ -33,7 +33,7 @@ module.exports = async function handler(req, res) {
       else key = process.env.TAVILY_API_KEY;
     }
     if (key && !p.site) {
-      try { results.push(...await search({ key: key, query: query, topic: p.topic })); }
+      try { results.push(...await search({ key: key, query: query, topic: p.topic, noWiki: !!p.noWiki })); }
       catch (e) { if (own || e.status !== 429) throw e; key = ""; notice = OVER; }
     }
     send(res, 200, Object.assign({ results: results, notes: notes, provider: key ? "tavily" : "open" }, notice ? { notice: notice } : {}));

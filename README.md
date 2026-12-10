@@ -16,7 +16,7 @@ It runs **without any API key**. An AI model is an optional layer on top.
 4. **Analyse.** One framework at a time: PESTEL, Porter's Five Forces, SWOT, 4P, STP, Ansoff, BCG, Business Model Canvas, KPI review.
 5. **Self-review.** It lists empty headings and weak evidence, searches again and revises.
 6. **Your review.** You read the draft and add comments. The final report takes them into account.
-7. **Report.** Executive summary, company snapshot, a diagram per framework, findings with quotes, method and limits, sources. Print to PDF or download the data as JSON.
+7. **Report.** Executive summary, company snapshot, a diagram per framework, findings with quotes, method and limits, sources. Download it as a PDF, or the data as JSON.
 
 **Compare two companies.** Fill in "Compare with" and both companies get the same research under one brief. The report sets them side by side: a head-to-head table, one row per framework heading with a column per company, and both portfolios on one BCG chart.
 
@@ -41,13 +41,19 @@ It is honest about what it cannot do, and the report says so in "Method and limi
 
 **Quote checking** is done by code in both modes (`checkQuote` in `public/shared.js`). A finding is marked "Quote found in source" only if its quote appears in the source text. An AI model cannot mark its own work.
 
+## Sources and PDF
+
+**Source mix.** Wikipedia is a starting point, not the report: at most five of its pages per company (two when full web search is on) and at most three pages from any other site. The rest comes from the company's own site, pages its Wikipedia article cites, news, filings and public data, up to 36 sources per company.
+
+**PDF.** "Download PDF" sends the finished report to `api/pdf.js`, which renders it with the same code and stylesheet as the page and prints it in headless Chromium (`puppeteer-core` with `@sparticuz/chromium`). The file matches the screen, with selectable text and working links. The page it prints may load nothing and run nothing. On your own computer the button falls back to the browser's print dialog unless you run `npm install` and set `CHROME_PATH`.
+
 ## Quota protection
 
 The site's own Gemini and Tavily keys are shared by every visitor, so each has a daily budget per visitor and for the whole site (`lib/limit.js`, settings in `.env.example`). Past a budget, or when the provider itself reports the quota as used up, nothing breaks: the rule-based engine and the open sources take over and the report says so. A visitor who adds their own key in Settings is not counted. The counters live in memory, which is enough for a portfolio site; a busy site should move them to a key-value store.
 
 ## Run it on your computer
 
-This is a small web server, not a file you double-click. You need [Node.js](https://nodejs.org) 20 or later, nothing else.
+This is a small web server, not a file you double-click. You need [Node.js](https://nodejs.org) 22 or later, nothing else.
 
 1. Download the code (green **Code** button, then **Download ZIP**) and unzip it.
 2. Open a terminal in that folder. On Windows: open the folder, click the address bar, type `cmd`, press Enter.
@@ -67,7 +73,7 @@ Visitors can also add their own Gemini or Tavily key under Settings. Keys stay i
 
 ## Deploy
 
-The repo is ready for Vercel's free plan: static files in `public/`, two serverless functions in `api/`. Sign in at vercel.com with GitHub, choose **Add New, Project**, import this repo and press **Deploy**. No settings or environment variables are required. Vercel gives you a public link when it finishes.
+The repo is ready for Vercel's free plan: static files in `public/`, three serverless functions in `api/`. Sign in at vercel.com with GitHub, choose **Add New, Project**, import this repo and press **Deploy**. No settings or environment variables are required. Vercel gives you a public link when it finishes.
 
 ## How it is built
 

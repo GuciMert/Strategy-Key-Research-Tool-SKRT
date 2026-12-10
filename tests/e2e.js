@@ -8,7 +8,7 @@ const PORT = 3123;
 const shots = process.env.SHOTS || "";
 
 (async () => {
-  const srv = spawn(process.execPath, [path.join(__dirname, "..", "scripts", "dev-server.js")], { env: { ...process.env, MOCK_AI: "1", PORT: String(PORT) }, stdio: "pipe" });
+  const srv = spawn(process.execPath, [path.join(__dirname, "..", "scripts", "dev-server.js")], { env: { ...process.env, MOCK_AI: "1", PORT: String(PORT), CHROME_PATH: process.env.CHROME_PATH || chromium.executablePath() }, stdio: "pipe" });
   await new Promise((r) => srv.stdout.once("data", r));
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -60,8 +60,16 @@ const shots = process.env.SHOTS || "";
     await shot("5-report-full");
     step("Reader feedback applied, final report with summary, snapshot, diagrams and citations");
 
+    const [pdf] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click('[data-act="print"]')]);
+    assert.match(pdf.suggestedFilename(), /^shell-strategy-report\.pdf$/);
+    const bytes = require("fs").readFileSync(await pdf.path());
+    assert.strictEqual(bytes.subarray(0, 5).toString(), "%PDF-");
+    assert.ok(bytes.length > 20000, "a real document, not an empty page");
+    if (shots) require("fs").copyFileSync(await pdf.path(), path.join(shots, "download.pdf"));
+    step("Download PDF gives a PDF file, with no print dialog");
+
     const [dl] = await Promise.all([page.waitForEvent("download"), page.click('[data-act="download"]')]);
-    assert.match(dl.suggestedFilename(), /shell-strategy-report\.json/);
+    assert.match(dl.suggestedFilename(), /^shell-strategy-report\.json$/);
     await page.click('[data-act="home"]');
     assert.match(await page.textContent(".runlist"), /Shell/);
     await page.click('[data-act="open-run"]');

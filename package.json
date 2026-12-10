@@ -4,11 +4,17 @@
   "description": "Researches any company from public sources and writes a cited strategy report",
   "private": true,
   "license": "MIT",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=22.17"
+  },
   "scripts": {
     "start": "node scripts/dev-server.js",
     "mock": "MOCK_AI=1 node scripts/dev-server.js",
     "test": "node --test tests/unit.test.js",
     "test:ui": "node tests/e2e.js && node tests/e2e-rules.js"
+  },
+  "dependencies": {
+    "@sparticuz/chromium": "^158.0.1",
+    "puppeteer-core": "^26.1.0"
   }
 }

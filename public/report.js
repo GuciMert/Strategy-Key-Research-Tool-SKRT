@@ -1,7 +1,8 @@
 /* Report rendering: framework diagrams, findings with their evidence, and the full document. */
-(function () {
+(function (root) {
   "use strict";
-  const SW = window.SW;
+  // Runs in the browser and on the server, where the same code renders the report for the PDF download.
+  const SW = root.SW || require("./shared.js");
   const FW = SW.FRAMEWORKS;
 
   function esc(s) {
@@ -14,7 +15,7 @@
   const cite = (id) => '<a class="cite" href="#src-' + id + '" title="Source ' + id + '">' + id.slice(1) + "</a>";
   const allSources = (run) => run.sources.concat(run.rival ? run.rival.sources : []);
   const sourceById = (run, id) => allSources(run).find((s) => s.id === id);
-  const fid = (run, fwKey, f) => "f-" + (run.tag ? run.tag + "-" : "") + fwKey + "-" + esc(f.id);
+  const fid = (run, fwKey, f) => "f-" + (run.tag ? slug(run.tag) + "-" : "") + fwKey + "-" + esc(f.id);
   const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).replace(/[\s,;:]*\S*$/, "") + " …" : s); // cut between words, never inside one
   const sourcesMap = (run) => Object.fromEntries(run.sources.map((s) => [s.id, s]));
   const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -144,7 +145,7 @@
       if (!s) return "";
       // When the headline already is the quote (rule-based mode), printing it twice only adds noise.
       const same = SW.norm(e.quote) === SW.norm(f.headline);
-      return '<figure class="ev ' + e.check + '">' + (same ? "" : "<blockquote>" + esc(e.quote) + "</blockquote>") + "<figcaption>" + cite(s.id) + " " +
+      return '<figure class="ev ' + slug(e.check) + '">' + (same ? "" : "<blockquote>" + esc(e.quote) + "</blockquote>") + "<figcaption>" + cite(s.id) + " " +
         '<a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(clip(s.title, 90)) + "</a>" + (s.date ? " · " + esc(s.date) : "") +
         (e.check === "missing" ? ' <span class="badge warn">Not found in source text</span>' : e.check === "close" ? ' <span class="badge">Close match</span>' : "") + "</figcaption></figure>";
     }).join("");
@@ -308,5 +309,7 @@
     return h + "</article></td></tr></tbody></table>";
   }
 
-  window.SWReport = { render, diagram, esc, stats, sourceKind };
-})();
+  const api = { render, diagram, esc, stats, sourceKind };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.SWReport = api;
+})(this);

@@ -4,7 +4,13 @@
   const SW = window.SW, R = window.SWReport, FW = SW.FRAMEWORKS, esc = R.esc;
   const $app = document.getElementById("app");
 
-  const MAX_SOURCES = 30;
+  const MAX_SOURCES = 36;
+  // Source mix: Wikipedia is a starting point, not the report. At most 5 of its pages per company (2 when full web search is on),
+  // and no more than 3 pages from any other site, so the rest comes from news, company pages, filings and data.
+  const MAX_WIKI = 5, PER_SITE = 3;
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
+  const isWiki = (u) => /(^|\.)wikipedia\.org$/.test(host(u));
+  const wikiFull = (run) => run.sources.filter((s) => isWiki(s.url)).length >= (run.provider === "tavily" ? 2 : MAX_WIKI);
   const PER_FRAMEWORK_SOURCES = 16;
   const DEPTH = { quick: "Quick, about 2 minutes", standard: "Standard, about 4 minutes", deep: "Deep, about 7 minutes" };
 
@@ -173,6 +179,8 @@
     const el = document.getElementById("log");
     if (el) { el.insertAdjacentHTML("beforeend", logLine(run.log[run.log.length - 1])); el.scrollTop = el.scrollHeight; }
     const sc = document.getElementById("srccount");
+    const fs = document.getElementById("finalstatus");
+    if (fs && kind !== "err") fs.textContent = text;
     if (sc && ui.run) sc.textContent = both(ui.run).reduce((n, r) => n + r.sources.length, 0);
   }
   const logLine = (l) => '<li class="' + l.kind + '">' + esc(l.text) + "</li>";
@@ -202,23 +210,25 @@
     }
   }
 
-  async function addSearch(run, query, quiet) {
+  // left: how many searches are still to come, so each one gets a fair share of the room that is left.
+  async function addSearch(run, query, quiet, left) {
     if (run.sources.length >= MAX_SOURCES) return [];
+    const room = Math.max(2, Math.ceil((MAX_SOURCES - run.sources.length) / (left || 1)));
     if (!quiet) log(run, "Searching: " + query.q, "search");
     const profile = !!quiet, company = run.brief.company;
     let articles = !profile && run.provider === "open" ? await newsLinks(run, query.q) : [];
     if (!profile && run.provider === "open" && run.entity) {
       // Add pages the company's Wikipedia article cites, picked by what this search is about.
-      const cited = SWOpen.pickLinks(run.entity.links, query.q, company, run.sources.map((s) => s.url).concat(run.linksTried || []), 3);
+      const cited = SWOpen.pickLinks(run.entity.links, query.q, company, run.sources.map((s) => s.url).concat(run.linksTried || []), wikiFull(run) ? 4 : 3);
       run.linksTried = (run.linksTried || []).concat(cited);
       articles = cited.map((u) => ({ url: u, title: "", domain: "", date: "" })).concat(articles).slice(0, 6);
     }
     // The server is only needed for what the browser cannot fetch: SEC figures, article text, Tavily.
     const data = profile || articles.length || run.provider !== "open"
-      ? await api("/api/search", { query: query.q, topic: query.topic, company: company, profile: profile, articles: articles })
+      ? await api("/api/search", { query: query.q, topic: query.topic, company: company, profile: profile, articles: articles, noWiki: wikiFull(run) })
       : { results: [] };
     if (data.provider) run.provider = data.provider;
-    if (run.provider !== "mock") {
+    if (run.provider !== "mock" && (profile || !wikiFull(run))) {
       const open = await SWOpen.openSearch({ query: query.q, company: company, entity: run.entity, profile: profile });
       run.entity = open.entity;
       data.results = open.results.concat(data.results);
@@ -228,11 +238,14 @@
       }
       data.notes = open.notes;
     }
+    const site = run.entity && run.entity.website ? host(run.entity.website) : "";
     (data.notes || []).forEach((n) => log(run, n, "note"));
     if (profile) run.lookupNotes = data.notes || [];
     const fresh = [];
     for (const r of data.results) {
-      if (run.sources.length >= MAX_SOURCES) break;
+      if (run.sources.length >= MAX_SOURCES || (!profile && fresh.length >= room)) break;
+      const h = host(r.url);
+      if (isWiki(r.url) ? wikiFull(run) : run.sources.filter((s) => host(s.url) === h).length >= (h === site ? 5 : PER_SITE)) continue;
       // Pages dated after the as-of date are left out, so the report reflects what was known then.
       if (r.date && r.date > run.brief.asOf) continue;
       const existing = run.sources.find((s) => s.url === r.url);
@@ -287,7 +300,9 @@
         saveRun(root);
       }
       setStage(run, "search");
-      for (const q of run.plan.queries) if (!run.queriesDone.includes(q.q)) { await addSearch(run, q); saveRun(root); }
+      // Planned searches share the room, with a few places kept for the follow-up searches after the self-review.
+      const todo = run.plan.queries.filter((q) => !run.queriesDone.includes(q.q));
+      for (let i = 0; i < todo.length; i++) { await addSearch(run, todo[i], false, todo.length - i + 1); saveRun(root); }
 
       setStage(run, "analyze");
       for (const k of b.frameworks) if (!run.drafts[k]) {
@@ -324,7 +339,7 @@
     run.error = null;
     run.stage = "finalizing";
     run.feedback = feedback || run.feedback || "";
-    go("run");
+    go("review"); // the draft stays on screen with a progress line until the final report replaces it
     const b = run.brief;
     try {
       for (const r of both(run)) {
@@ -390,6 +405,13 @@
       const list = both(run).flatMap((r) => ((r.critique || {}).issues || []).filter((i) => i.framework === k).map((i) => ({ problem: who(run, r) + i.problem })));
       return list.length ? '<aside class="critic"><h4>What the self-review flagged and the agent then fixed</h4><ul>' + list.map((i) => "<li>" + esc(i.problem) + "</li>").join("") + "</ul></aside>" : "";
     };
+    if (run.stage === "finalizing") {
+      const last = run.log.length ? run.log[run.log.length - 1].text : "";
+      return '<section class="reviewview"><div class="reviewbar card finalbar"><div><p class="eyebrow">Final report</p><h2>Writing the final report</h2>' +
+        (run.error ? '<p class="error">' + esc(run.error) + '</p><div class="actions"><button class="primary" data-act="retry">Try again</button><span class="muted">It continues from where it stopped</span></div>' :
+          '<p class="working" id="finalstatus">' + esc(last) + '</p><p class="hint">This takes ' + (run.feedback ? "a minute or two while your comments are applied" : "a few seconds") + ". The draft below is replaced when it is ready.</p>") + "</div></div>" +
+        '<div class="dim">' + R.render(run, { draft: true }) + "</div></section>";
+    }
     return '<section class="reviewview"><div class="reviewbar card"><div><p class="eyebrow">Your review</p><h2>Read the draft and tell the agent what to change</h2>' +
       '<p class="hint">' + esc(c.verdict) + "</p>" + ((run.notices || []).length ? '<p class="error">' + esc(run.notices.join(" ")) + "</p>" : "") + "</div>" +
       '<textarea id="feedback" rows="4" maxlength="2000" placeholder="e.g. Focus more on the UK market. Buyer power looks too high to me, check fleet customers. Add the 2024 results.">' + esc(run.feedback || "") + "</textarea>" +
@@ -399,8 +421,34 @@
 
   // ---------- final report ----------
   function renderReport() {
-    return '<section class="reportview"><div class="reportbar noprint"><button class="primary" data-act="print">Save as PDF</button><button data-act="download">Download data (JSON)</button><button data-act="home">New report</button></div>' +
+    return '<section class="reportview"><div class="reportbar noprint"><button class="primary" data-act="print">Download PDF</button><button data-act="download">Download data (JSON)</button><button data-act="home">New report</button></div>' +
       R.render(ui.run) + "</section>";
+  }
+
+  const fileName = (run) => names(run).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-strategy-report";
+  function saveFile(blob, name) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  // The server prints the report to a PDF file. It only needs what the report shows, not the full text of every source.
+  async function downloadPdf(run, btn) {
+    const slim = (r) => ({ tag: r.tag, engine: r.engine, mixed: r.mixed, feedback: r.feedback, brief: r.brief, clarify: r.clarify && { company: r.clarify.company }, drafts: {}, final: r.final, synthesis: r.synthesis,
+      sources: r.sources.map((s) => ({ id: s.id, title: s.title, url: s.url, date: s.date })), rival: r.rival ? slim(r.rival) : undefined });
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Preparing the PDF";
+    try {
+      const res = await fetch("/api/pdf", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run: slim(run) }) });
+      if (!res.ok) throw new Error("no pdf");
+      saveFile(await res.blob(), fileName(run) + ".pdf");
+    } catch (e) {
+      window.print(); // no PDF service here (a local run without Chrome set up): the browser's print dialog can still save one
+    }
+    btn.disabled = false;
+    btn.textContent = label;
   }
 
   // ---------- settings ----------
@@ -469,18 +517,12 @@
         break;
       case "finalize-feedback": finalize(run, document.getElementById("feedback").value.trim()); break;
       case "finalize": finalize(run, ""); break;
-      case "print": window.print(); break;
-      case "download": {
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([JSON.stringify(run, null, 2)], { type: "application/json" }));
-        a.download = names(run).toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-strategy-report.json";
-        document.body.appendChild(a); a.click(); a.remove();
-        break;
-      }
+      case "print": downloadPdf(run, b); break;
+      case "download": saveFile(new Blob([JSON.stringify(run, null, 2)], { type: "application/json" }), fileName(run) + ".json"); break;
       case "open-run": {
         const r = loadRun(b.dataset.id);
         if (!r) break;
-        go(r.stage === "final" ? "report" : r.stage === "review" ? "review" : r.stage === "clarify" ? "clarify" : "run", r);
+        go(r.stage === "final" ? "report" : r.stage === "review" || r.stage === "finalizing" ? "review" : r.stage === "clarify" ? "clarify" : "run", r);
         if (!["final", "review", "clarify"].includes(r.stage)) r.error = r.error || "This research stopped before it finished.";
         render();
         break;
