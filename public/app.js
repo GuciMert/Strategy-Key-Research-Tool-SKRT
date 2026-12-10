@@ -5,7 +5,7 @@
   const $app = document.getElementById("app");
 
   const MAX_SOURCES = 30;
-  const PER_FRAMEWORK_SOURCES = 12;
+  const PER_FRAMEWORK_SOURCES = 16;
   const DEPTH = { quick: "Quick, about 2 minutes", standard: "Standard, about 4 minutes", deep: "Deep, about 7 minutes" };
 
   // ---------- storage ----------
