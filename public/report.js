@@ -90,7 +90,9 @@
     const ev = (f.evidence || []).map((e) => {
       const s = sourceById(run, e.source);
       if (!s) return "";
-      return '<figure class="ev ' + e.check + '"><blockquote>' + esc(e.quote) + "</blockquote><figcaption>" + cite(s.id) + " " +
+      // When the headline already is the quote (rule-based mode), printing it twice only adds noise.
+      const same = SW.norm(e.quote) === SW.norm(f.headline);
+      return '<figure class="ev ' + e.check + '">' + (same ? "" : "<blockquote>" + esc(e.quote) + "</blockquote>") + "<figcaption>" + cite(s.id) + " " +
         '<a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(clip(s.title, 90)) + "</a>" + (s.date ? " · " + esc(s.date) : "") +
         (e.check === "missing" ? ' <span class="badge warn">Not found in source text</span>' : e.check === "close" ? ' <span class="badge">Close match</span>' : "") + "</figcaption></figure>";
     }).join("");
@@ -103,6 +105,45 @@
       (f.openQuestion ? '<p class="oq"><span>Open question</span> ' + esc(f.openQuestion) + "</p>" : "") + "</article>";
   }
 
+  // ---------- charts ----------
+  // Horizontal bars, one measure, one colour. rows: {label, v, text, tip}
+  function hbars(title, note, rows) {
+    const max = Math.max(1, ...rows.map((r) => r.v));
+    return '<figure class="chart"><figcaption><b>' + esc(title) + "</b>" + (note ? "<span>" + esc(note) + "</span>" : "") + '</figcaption><div class="bars">' +
+      rows.map((r) => '<div class="brow" title="' + esc(r.tip || r.label + ": " + r.text) + '"><span class="bl">' + esc(r.label) + '</span><span class="bt"><i style="width:' + (r.v / max * 100).toFixed(1) + '%"></i></span><span class="bv">' + esc(r.text) + "</span></div>").join("") +
+      "</div></figure>";
+  }
+  const sourceKind = (s) => /^Wikipedia:/.test(s.title) ? "Wikipedia" : /^(Wikidata|World Bank|SEC EDGAR):/.test(s.title) ? "Public data" : / official site: /.test(s.title) ? "Company website" : "News and other web pages";
+  function evidenceCharts(run, analyses, fws) {
+    const kinds = {};
+    run.sources.forEach((s) => { kinds[sourceKind(s)] = (kinds[sourceKind(s)] || 0) + 1; });
+    const src = Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ label: k, v: n, text: String(n) }));
+    const per = fws.map((k) => ({ label: FW[k].name, v: analyses[k].findings.length, text: String(analyses[k].findings.length) }));
+    return '<div class="charts two">' + hbars("Sources read, by kind", run.sources.length + " in total", src) + (per.length > 1 ? hbars("Findings per framework", "", per) : "") + "</div>";
+  }
+  // Framework-specific chart: what the numbers in this section look like at a glance.
+  function frameworkChart(fwKey, a) {
+    const fw = FW[fwKey];
+    if (!a.findings.length) return "";
+    if (fw.layout === "kpi") {
+      const rows = a.findings.map((f) => ({ f: f, v: num((f.metric || {}).value), p: num((f.metric || {}).previous) })).filter((r) => r.v !== null && r.p !== null && r.v >= 0 && r.p >= 0);
+      if (!rows.length) return "";
+      return '<figure class="chart"><figcaption><b>Latest year against the year before</b><span>Each indicator is drawn on its own scale</span></figcaption><div class="bars pair">' + rows.map((r) => {
+        const m = r.f.metric, max = Math.max(r.v, r.p) || 1, ch = r.p ? (r.v - r.p) / r.p * 100 : 0;
+        const bar = (val, cls, yr) => '<span class="bt"><i class="' + cls + '" style="width:' + (val / max * 100).toFixed(1) + '%"></i></span><span class="bv">' + esc(String(val) + " " + (m.unit || "")).trim() + (yr ? " · " + esc(yr) : "") + "</span>";
+        return '<div class="brow" title="' + esc(r.f.headline) + '"><span class="bl">' + esc(r.f.headline.split(":")[0]) + "<small>" + (ch >= 0 ? "+" : "") + ch.toFixed(1) + '%</small></span><span class="bpair">' + bar(r.v, "", m.period) + bar(r.p, "prev", String(Number(m.period) - 1 || "before")) + "</span></div>";
+      }).join("") + "</div></figure>";
+    }
+    if (fwKey === "pestel") {
+      const rows = fw.slots.map((s) => { const fs = a.findings.filter((f) => f.slot === s.key); return { s: s, t: fs.filter((f) => f.rating === "Threat").length, o: fs.filter((f) => f.rating === "Opportunity").length, m: fs.filter((f) => f.rating === "Mixed").length }; });
+      const max = Math.max(1, ...rows.map((r) => Math.max(r.t, r.o)));
+      return '<figure class="chart"><figcaption><b>Threats and opportunities by factor</b><span>Number of findings' + (rows.some((r) => r.m) ? "; mixed ones are counted at the right" : "") + '</span></figcaption><div class="bars div"><div class="brow head"><span class="bl"></span><span class="bt l">Threats</span><span class="bt">Opportunities</span><span class="bv"></span></div>' +
+        rows.map((r) => '<div class="brow" title="' + esc(r.s.title + ": " + r.t + " threat, " + r.o + " opportunity, " + r.m + " mixed") + '"><span class="bl">' + esc(r.s.title) + '</span><span class="bt l"><em>' + (r.t || "") + "</em>" + (r.t ? '<i class="neg" style="width:' + (r.t / max * 80) + '%"></i>' : "") + '</span><span class="bt">' + (r.o ? '<i style="width:' + (r.o / max * 80) + '%"></i>' : "") + "<em>"  + (r.o || "") + '</em></span><span class="bv">' + (r.m ? r.m + " mixed" : "") + "</span></div>").join("") + "</div></figure>";
+    }
+    const rows = fw.slots.map((s) => { const n = a.findings.filter((f) => f.slot === s.key).length; return { label: s.title, v: n, text: n ? String(n) : "none" }; });
+    return fw.slots.length > 3 && fw.layout !== "porter" ? hbars("Evidence by heading", "Number of findings; thin headings need more research", rows) : "";
+  }
+
   function frameworkSection(fwKey, a, run, notes) {
     const fw = FW[fwKey];
     if (!a) return "";
@@ -110,7 +151,7 @@
     const fs = a.findings.slice().sort((x, y) => order.indexOf(x.slot) - order.indexOf(y.slot));
     return '<section class="fw" id="fw-' + fwKey + '"><h2>' + esc(fw.name) + '</h2><p class="about">' + esc(fw.about) + "</p>" +
       (a.summary ? '<p class="fsum">' + cited(a.summary, run) + "</p>" : "") +
-      diagram(fwKey, a, run) + (notes || "") +
+      diagram(fwKey, a, run) + frameworkChart(fwKey, a) + (notes || "") +
       '<div class="findings">' + fs.map((f) => findingCard(fwKey, f, run)).join("") + "</div>" +
       (a.gaps && a.gaps.length ? '<div class="gaps"><h4>What the sources did not answer</h4><ul>' + a.gaps.map((g) => "<li>" + esc(g) + "</li>").join("") + "</ul></div>" : "") +
       "</section>";
@@ -137,7 +178,8 @@
     const st = stats(run, analyses);
     const rules = run.engine === "rules";
     const c = run.clarify && run.clarify.company;
-    let h = '<article class="doc">';
+    // The table gives every printed page a top and bottom margin (its header and footer rows repeat), since the page margin itself is zero.
+    let h = '<table class="page"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td><article class="doc">';
     h += '<header class="cover"><p class="kicker">' + esc(draft ? "Draft for your review" : "Strategy report") + " · " + esc(b.purpose) + "</p><h1>" + esc((syn && syn.title) || b.company + ": strategy analysis") + "</h1>" +
       '<p class="sub">' + esc((c && c.oneLine) || "") + "</p>" +
       '<dl class="meta"><div><dt>Company</dt><dd>' + esc(b.company) + "</dd></div><div><dt>Scope</dt><dd>" + esc(b.focus || "Whole company") + "</dd></div><div><dt>As of</dt><dd>" + esc(b.asOf) + "</dd></div><div><dt>Frameworks</dt><dd>" + fws.map((k) => esc(FW[k].name)).join(", ") + "</dd></div></dl>" +
@@ -152,6 +194,7 @@
       }
       h += "</section>";
     }
+    if (run.sources.length) h += '<section class="front evidence"><h2>Evidence base</h2>' + evidenceCharts(run, analyses, fws) + "</section>";
     h += '<nav class="toc"><span>Frameworks</span>' + fws.map((k) => '<a href="#fw-' + k + '">' + esc(FW[k].name) + "</a>").join("") + "</nav>";
     h += fws.map((k) => frameworkSection(k, analyses[k], run, opts && opts.notes ? opts.notes(k) : "")).join("");
 
@@ -174,8 +217,8 @@
       "<p>The agent planned web searches for each framework, read the pages it found, wrote a first analysis, reviewed its own draft for unsupported claims and gaps, ran follow-up searches and revised" +
       (run.feedback ? ", then applied the reader's feedback" : "") + ". Every quote was checked against the text of its source by the software, not by the AI.</p><ul>" + counts + "</ul>") + "</section>";
     h += '<section class="front sources"><h2>Sources</h2><ol>' + run.sources.map((s) => '<li id="src-' + s.id + '"><span class="sid">' + s.id + "</span> " + esc(s.title) + (s.date ? " (" + esc(s.date) + ")" : "") + '<br><a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.url) + "</a></li>").join("") + "</ol></section>";
-    return h + "</article>";
+    return h + "</article></td></tr></tbody></table>";
   }
 
-  window.SWReport = { render, diagram, esc, stats };
+  window.SWReport = { render, diagram, esc, stats, sourceKind };
 })();

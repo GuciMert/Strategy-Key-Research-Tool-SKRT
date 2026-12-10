@@ -160,7 +160,9 @@ let wbCountries = null;
 async function worldBank(countryLabel) {
   if (!countryLabel) return null;
   if (!wbCountries) wbCountries = (await get("https://api.worldbank.org/v2/country?format=json&per_page=400"))[1] || [];
-  const want = countryLabel.toLowerCase();
+  // Wikidata and the World Bank name a few countries differently.
+  const ALIAS = { turkey: "turkiye", "south korea": "korea, rep.", russia: "russian federation", egypt: "egypt, arab rep.", iran: "iran, islamic rep.", vietnam: "viet nam", "people's republic of china": "china", "czech republic": "czechia" };
+  const want = ALIAS[countryLabel.toLowerCase()] || countryLabel.toLowerCase();
   const c = wbCountries.filter((x) => x.region && x.region.value !== "Aggregates" && (x.name.toLowerCase() === want || want.includes(x.name.toLowerCase())))
     .sort((a, b) => b.name.length - a.name.length)[0];
   if (!c) return null;

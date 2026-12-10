@@ -50,6 +50,7 @@ const shots = process.env.SHOTS || "";
     assert.match(rep, /re-ranked the evidence toward the reader's feedback/);
     assert.ok(await page.locator(".kpitable .up, .kpitable .down").count() >= 1, "KPI change computed");
     await shot("r3-report-full");
+    if (shots) { await page.screenshot({ path: path.join(shots, "r3-top.png") }); await page.pdf({ path: path.join(shots, "report.pdf"), format: "A4", printBackground: true }); }
     assert.deepStrictEqual(errors, []);
     console.log("Keyless UI test passed.");
   } catch (e) {

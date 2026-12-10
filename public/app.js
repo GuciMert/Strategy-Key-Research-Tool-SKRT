@@ -137,13 +137,16 @@
       q.options.map((o, j) => '<label class="chip"><input type="radio" name="q' + i + '" value="' + esc(o) + '"' + (j === 0 ? " checked" : "") + "><span>" + esc(o) + "</span></label>").join("") +
       '<label class="chip other"><input type="radio" name="q' + i + '" value="__other"><span>Other</span></label><input class="othertext" name="q' + i + 'o" placeholder="Your answer" maxlength="200"></div></fieldset>').join("");
     const rec = c.recommended.map((r) => '<li><b>' + esc(FW[r.framework].name) + "</b> " + esc(r.reason) + "</li>").join("");
-    return '<section class="narrow"><p class="eyebrow">A few questions before the research</p><h1>' + esc(c.company.name || run.brief.company) + "</h1>" +
+    const found = run.sources.map((s) => "<li><b>" + esc(R.sourceKind(s)) + "</b> " + esc(s.title.replace(/^[^:]+: /, "")) + "</li>").join("");
+    return '<section class="clarify"><div><p class="eyebrow">A few questions before the research</p><h1>' + esc(c.company.name || run.brief.company) + "</h1>" +
       '<p class="lead">' + esc(c.company.oneLine) + "</p>" +
       (run.lookupNotes && run.lookupNotes.length ? '<p class="error">' + esc(run.lookupNotes.join(" ")) + "</p>" : "") +
       '<form id="clarify">' + qs +
       '<fieldset class="q"><legend>Frameworks for this report</legend>' + (rec ? '<p class="hint">For “' + esc(run.brief.purpose) + '” the agent suggests:</p><ul class="rec">' + rec + "</ul>" : "") +
       '<div class="chips">' + Object.values(FW).map((f) => '<label class="chip"><input type="checkbox" name="fw" value="' + f.key + '"' + (chosen.includes(f.key) ? " checked" : "") + "><span>" + esc(f.name) + "</span></label>").join("") + "</div></fieldset>" +
-      '<div class="actions"><button class="primary" type="submit">Start research</button><button type="button" class="link" data-act="home">Change the brief</button></div></form></section>';
+      '<div class="actions"><button class="primary" type="submit">Start research</button><button type="button" class="link" data-act="home">Change the brief</button></div></form></div>' +
+      '<aside class="card found"><h2>Found so far</h2>' + (found ? '<ul class="foundlist">' + found + "</ul>" : '<p class="muted">Nothing yet. The research will search more widely.</p>') +
+      '<p class="hint">The research goes on to the company\'s own website, the pages its Wikipedia article cites, and recent news.</p></aside></section>';
   }
 
   // ---------- research loop ----------
@@ -207,7 +210,7 @@
       }
       data.notes = open.notes;
     }
-    (data.notes || []).forEach((n) => log(run, n, "err"));
+    (data.notes || []).forEach((n) => log(run, n, "note"));
     if (profile) run.lookupNotes = data.notes || [];
     const fresh = [];
     for (const r of data.results) {
