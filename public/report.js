@@ -141,7 +141,8 @@
         rows.map((r) => '<div class="brow" title="' + esc(r.s.title + ": " + r.t + " threat, " + r.o + " opportunity, " + r.m + " mixed") + '"><span class="bl">' + esc(r.s.title) + '</span><span class="bt l"><em>' + (r.t || "") + "</em>" + (r.t ? '<i class="neg" style="width:' + (r.t / max * 80) + '%"></i>' : "") + '</span><span class="bt">' + (r.o ? '<i style="width:' + (r.o / max * 80) + '%"></i>' : "") + "<em>"  + (r.o || "") + '</em></span><span class="bv">' + (r.m ? r.m + " mixed" : "") + "</span></div>").join("") + "</div></figure>";
     }
     const rows = fw.slots.map((s) => { const n = a.findings.filter((f) => f.slot === s.key).length; return { label: s.title, v: n, text: n ? String(n) : "none" }; });
-    return fw.slots.length > 3 && fw.layout !== "porter" ? hbars("Evidence by heading", "Number of findings; thin headings need more research", rows) : "";
+    // A chart of equal bars says nothing, so it is left out.
+    return fw.slots.length > 3 && fw.layout !== "porter" && new Set(rows.map((r) => r.v)).size > 1 ? hbars("Evidence by heading", "Number of findings; thin headings need more research", rows) : "";
   }
 
   function frameworkSection(fwKey, a, run, notes) {
@@ -182,7 +183,7 @@
     let h = '<table class="page"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td><article class="doc">';
     h += '<header class="cover"><p class="kicker">' + esc(draft ? "Draft for your review" : "Strategy report") + " · " + esc(b.purpose) + "</p><h1>" + esc((syn && syn.title) || b.company + ": strategy analysis") + "</h1>" +
       '<p class="sub">' + esc((c && c.oneLine) || "") + "</p>" +
-      '<dl class="meta"><div><dt>Company</dt><dd>' + esc(b.company) + "</dd></div><div><dt>Scope</dt><dd>" + esc(b.focus || "Whole company") + "</dd></div><div><dt>As of</dt><dd>" + esc(b.asOf) + "</dd></div><div><dt>Frameworks</dt><dd>" + fws.map((k) => esc(FW[k].name)).join(", ") + "</dd></div></dl>" +
+      '<dl class="meta"><div><dt>Company</dt><dd>' + esc(b.company) + "</dd></div><div><dt>Scope</dt><dd>" + esc(b.focus || (b.answers || []).map((x) => x.answer).filter((x) => x && !/^(Balanced|All business segments equally)$/.test(x)).join(" · ") || "Whole company") + "</dd></div><div><dt>As of</dt><dd>" + esc(b.asOf) + "</dd></div><div><dt>Frameworks</dt><dd>" + fws.map((k) => esc(FW[k].name)).join(", ") + "</dd></div></dl>" +
       '<p class="method">' + (rules ? "Assembled by a rule-based engine, without an AI model, from " : "Researched and written by an AI agent from ") + run.sources.length + (rules ? " public sources. Findings are sentences taken from the sources, not conclusions. " : " web sources. ") + st.verified + " of " + st.total + " findings have a quote that was found word for word in its source. Check the citations before relying on a claim.</p></header>";
 
     if (syn) {
