@@ -1,6 +1,6 @@
 // Test stand-in for the open data hosts, shaped like their real answers. Invented sample content.
 // Used by the unit tests and preloaded into the server for the browser test: node -r ./tests/stub-fetch.js scripts/dev-server.js
-process.env.GDELT_GAP_MS = "0";
+require("dns").promises.lookup = async (host) => (/example\.com$/.test(host) ? [{ address: "93.184.216.34" }] : host === "intranet.test.dev" ? [{ address: "10.0.0.5" }] : []);
 const q = (id, y, amount, unit) => ({ rank: "normal", mainsnak: { datavalue: { value: { amount: amount, unit: unit ? "http://www.wikidata.org/entity/" + unit : "1" } } }, qualifiers: { P585: [{ datavalue: { value: { time: "+" + y + "-00-00T00:00:00Z" } } }] } });
 const item = (id) => ({ rank: "normal", mainsnak: { datavalue: { value: { id: id } } } });
 const WIKI = `Shell plc is a British multinational oil and gas company headquartered in London, England. Shell is one of the largest companies in the world by revenue, with operations in more than 70 countries.
@@ -53,7 +53,7 @@ global.fetch = async function (url) {
     if (!/ifrs-full\/Revenue\.json$/.test(u.pathname)) return { ok: false, status: 404 };
     return json({ units: { USD: [{ start: "2022-01-01", end: "2022-12-31", val: 381314000000, fy: 2022, fp: "FY", form: "20-F" }, { start: "2023-01-01", end: "2023-12-31", val: 316620000000, fy: 2023, fp: "FY", form: "20-F" }, { start: "2023-10-01", end: "2023-12-31", val: 78000000000, fy: 2023, fp: "FY", form: "20-F" }] } });
   }
-  if (u.hostname === "api.gdeltproject.org") return json({ articles: [{ url: "https://news.example.com/shell-charging", title: "Shell to build charging hubs", seendate: "20261201T101500Z", domain: "news.example.com" }, { url: "http://localhost/admin", title: "bad", domain: "localhost" }] });
-  if (u.hostname === "news.example.com") return { ok: true, status: 200, text: async () => NEWS };
+  if (u.hostname === "news.example.com") return u.pathname === "/go" ? { ok: false, status: 302, headers: { get: () => "http://intranet.test.dev/secret" } }
+    : { ok: true, status: 200, headers: { get: (h) => (h === "content-type" ? "text/html" : null) }, text: async () => NEWS };
   return { ok: false, status: 404, json: async () => ({}), text: async () => "" };
 };

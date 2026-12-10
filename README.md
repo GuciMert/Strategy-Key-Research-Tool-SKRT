@@ -73,7 +73,7 @@ scripts/dev-server.js  local server for npm start (Vercel does not use it)
 tests/          unit tests and two browser flows
 ```
 
-The browser drives the pipeline and calls one short function per step, so no request runs long and a failed step can be retried from where it stopped. Reports are stored in the visitor's browser. The server keeps nothing.
+Recent news links come from GDELT, which the visitor's browser asks directly because GDELT refuses cloud servers; the server then reads the articles after checking that each address is public. The browser drives the pipeline and calls one short function per step, so no request runs long and a failed step can be retried from where it stopped. Reports are stored in the visitor's browser. The server keeps nothing.
 
 Known shortcuts: the per-IP rate limit is in memory, so it resets when a serverless instance restarts; article fetching checks hostnames but does not pin DNS, which is fine while URLs come only from GDELT's index.
 

@@ -17,8 +17,9 @@ const shots = process.env.SHOTS || "";
   page.on("pageerror", (e) => errors.push(e.message));
   const shot = async (n) => { if (shots) await page.screenshot({ path: path.join(shots, n + ".png"), fullPage: n.includes("full") }); };
   try {
+    await page.route("https://api.gdeltproject.org/**", (r) => r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ articles: [{ url: "https://news.example.com/shell-charging", title: "Shell to build charging hubs", seendate: "20261201T101500Z", domain: "news.example.com" }] }) }));
     await page.goto("http://localhost:" + PORT);
-    await page.evaluate(() => localStorage.clear());
+    await page.evaluate(() => { localStorage.clear(); localStorage.setItem("sw:newsgap", "0"); });
     await page.reload();
     await page.fill('[name="company"]', "Shell");
     for (const k of ["pestel", "porter", "kpi"]) await page.click('label.chip:has(input[value="' + k + '"]) span');
@@ -42,6 +43,7 @@ const shots = process.env.SHOTS || "";
     assert.match(rep, /What this mode does not do/);
     assert.match(rep, /Company snapshot/);
     assert.match(rep, /World Bank: United Kingdom/);
+    assert.match(rep, /news\.example\.com/, "news article found by the browser and read by the server");
     assert.match(rep, /re-ranked the evidence toward the reader's feedback/);
     assert.ok(await page.locator(".kpitable .up, .kpitable .down").count() >= 1, "KPI change computed");
     await shot("r3-report-full");

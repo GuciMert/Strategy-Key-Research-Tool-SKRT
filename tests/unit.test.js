@@ -73,12 +73,15 @@ test("keyless run: open sources are read and the rule engine fills frameworks wi
   assert.match(wd, /The revenue of Shell plc was 381\.3 billion United States dollar in 2022 \(previous: 261\.5 billion in 2021\)\./);
   assert.match(prof.results.find((r) => /^SEC/.test(r.title)).text, /The revenue of SHELL PLC was 316\.6 billion US dollars in 2023 \(previous: 381\.3 billion in 2022\)\./, "quarter figure ignored");
 
-  const more = await openSearch({ query: "Shell regulation lawsuit court", company: "Shell", entity: prof.entity, asOf: brief.asOf });
+  const art = (path) => ({ url: "https://news.example.com" + path, title: "Shell to build charging hubs", domain: "news.example.com", date: "2026-12-01" });
+  const more = await openSearch({ query: "Shell regulation lawsuit court", company: "Shell", entity: prof.entity, articles: [art("/shell-charging"), art("/go"), { url: "http://127.0.0.1/admin", title: "x", domain: "", date: "" }] });
   assert.ok(more.results.some((r) => /Controversies/.test(r.title)), "best matching Wikipedia section");
   const news = more.results.find((r) => r.url.includes("news.example.com"));
   assert.strictEqual(news.date, "2026-12-01");
   assert.doesNotMatch(news.text, /newsletter/);
-  assert.ok(!more.results.some((r) => r.url.includes("localhost")));
+  assert.strictEqual(more.results.filter((r) => /example|127/.test(r.url)).length, 1, "private addresses and redirects into them are not read");
+  const { publicUrl } = require("../lib/open.js");
+  for (const bad of ["http://localhost/", "http://10.0.0.1/", "https://intranet.test.dev/", "https://news.example.com:8080/", "ftp://news.example.com/"]) assert.strictEqual(await publicUrl(bad), false, bad);
 
   const seen = new Set();
   const sources = prof.results.concat(more.results, (await openSearch({ query: "Shell competitor rival supplier", company: "Shell", entity: prof.entity })).results,
@@ -87,7 +90,7 @@ test("keyless run: open sources are read and the rule engine fills frameworks wi
 
   const c = STEPS.clarify.post(engineStep("clarify", { brief: brief, snippets: prof.results }), {});
   assert.strictEqual(c.company.name, "Shell plc");
-  assert.ok(c.questions[0].options.includes("Petroleum industry"));
+  assert.ok(c.questions[0].options.includes("Petroleum industry"), JSON.stringify(c.questions));
   assert.deepStrictEqual(c.recommended.map((r) => r.framework), ["kpi", "swot", "porter"]);
   const plan = STEPS.plan.post(engineStep("plan", { brief: brief }), { brief: brief });
   assert.strictEqual(plan.queries.length, 8);

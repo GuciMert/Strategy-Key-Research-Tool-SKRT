@@ -21,7 +21,8 @@ module.exports = async function handler(req, res) {
     const e = p.entity && typeof p.entity === "object" ? p.entity : {};
     // Open sources need no key. A Tavily key adds full web search on top of the open company profile.
     const open = (!key || p.profile) ? await openSearch({
-      query: query, company: str(p.company, 120).trim() || query, profile: !!p.profile, asOf: /^\d{4}-\d{2}-\d{2}$/.test(p.asOf) ? p.asOf : "",
+      query: query, company: str(p.company, 120).trim() || query, profile: !!p.profile,
+      articles: (Array.isArray(p.articles) ? p.articles : []).slice(0, 5).map((a) => ({ url: str(a && a.url, 500), title: str(a && a.title, 200), domain: str(a && a.domain, 80), date: str(a && a.date, 10) })),
       entity: { name: str(e.name, 150), wikipedia: str(e.wikipedia, 150), country: str(e.country, 80) }
     }) : { results: [], notes: [] };
     if (!key) return send(res, 200, open);

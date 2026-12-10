@@ -156,11 +156,38 @@
   }
   const logLine = (l) => '<li class="' + l.kind + '">' + esc(l.text) + "</li>";
 
+  // In keyless mode the browser asks GDELT for recent news links (GDELT allows browsers but not cloud servers); the server then reads the articles.
+  let lastNews = 0;
+  async function newsLinks(run, q) {
+    if (Date.now() - Date.parse(run.brief.asOf) > 80 * 864e5) return []; // GDELT search only covers the last three months
+    const company = run.brief.company, first = (company.toLowerCase().match(/[a-z]{3,}/) || [company.toLowerCase()])[0];
+    const skip = new Set(company.toLowerCase().match(/[a-z]+/g) || []);
+    const terms = Array.from(new Set(q.toLowerCase().match(/[a-z]{4,}/g) || [])).filter((w) => !skip.has(w)).slice(0, 4);
+    const wait = lastNews + store.get("sw:newsgap", 5200) - Date.now(); // GDELT asks for at most one request every 5 seconds
+    if (wait > 0) await sleep(wait);
+    lastNews = Date.now();
+    try {
+      const query = '"' + company.replace(/"/g, "") + '"' + (terms.length > 1 ? " (" + terms.join(" OR ") + ")" : terms.length ? " " + terms[0] : "") + " sourcelang:english";
+      const res = await fetch("https://api.gdeltproject.org/api/v2/doc/doc?mode=artlist&format=json&maxrecords=20&sort=HybridRel&query=" + encodeURIComponent(query), { signal: AbortSignal.timeout(12000) });
+      const list = (JSON.parse(await res.text()).articles || []).filter((a) => a && a.url && a.title);
+      const seen = new Set();
+      // Headlines that name the company first, one article per site.
+      return list.sort((a, b) => b.title.toLowerCase().includes(first) - a.title.toLowerCase().includes(first)).filter((a) => !seen.has(a.domain) && seen.add(a.domain)).slice(0, 5)
+        .map((a) => ({ url: a.url, title: a.title, domain: a.domain, date: /^\d{8}/.test(a.seendate || "") ? a.seendate.slice(0, 4) + "-" + a.seendate.slice(4, 6) + "-" + a.seendate.slice(6, 8) : "" }));
+    } catch (e) {
+      if (!run.newsDown) log(run, "Recent news could not be searched this time. The report uses the other sources.", "err");
+      run.newsDown = true;
+      return [];
+    }
+  }
+
   async function addSearch(run, query, quiet) {
     if (run.sources.length >= MAX_SOURCES) return [];
     if (!quiet) log(run, "Searching: " + query.q, "search");
-    const data = await api("/api/search", { query: query.q, topic: query.topic, company: run.brief.company, asOf: run.brief.asOf, entity: run.entity, profile: !!quiet });
+    const articles = !quiet && run.provider === "open" ? await newsLinks(run, query.q) : undefined;
+    const data = await api("/api/search", { query: query.q, topic: query.topic, company: run.brief.company, asOf: run.brief.asOf, entity: run.entity, profile: !!quiet, articles: articles });
     if (data.entity) run.entity = data.entity;
+    if (data.provider) run.provider = data.provider;
     (data.notes || []).forEach((n) => log(run, n, "err"));
     if (quiet) run.lookupNotes = data.notes || [];
     const fresh = [];
