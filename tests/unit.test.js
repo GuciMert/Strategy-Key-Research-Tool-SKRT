@@ -60,13 +60,15 @@ test("model JSON is parsed even inside code fences", () => {
 test("keyless run: open sources are read and the rule engine fills frameworks with exact quotes", async () => {
   require("./stub-fetch.js");
   process.env.CONTACT = "test";
-  const { openSearch } = require("../lib/open.js");
+  const { openSearch } = require("../public/open.js");
+  const { secFacts, readArticles, publicUrl } = require("../lib/read.js");
   const { engineStep } = require("../lib/engine.js");
   const brief = { company: "Shell", purpose: "Investment view", depth: "standard", asOf: "2026-12-10", frameworks: ["pestel", "porter", "kpi", "bcg"], answers: [] };
 
   const prof = await openSearch({ query: "Shell company overview", company: "Shell", profile: true });
   assert.strictEqual(prof.entity.wikipedia, "Shell plc", "picked the company, not the seashell");
   assert.deepStrictEqual(prof.notes, []);
+  prof.results.push(await secFacts(["Shell"]));
   const titles = prof.results.map((r) => r.title).join(" | ");
   assert.match(titles, /Wikipedia: Shell plc/); assert.match(titles, /Wikidata/); assert.match(titles, /World Bank: United Kingdom/); assert.match(titles, /SEC EDGAR/);
   const wd = prof.results.find((r) => /^Wikidata/.test(r.title)).text;
@@ -74,13 +76,13 @@ test("keyless run: open sources are read and the rule engine fills frameworks wi
   assert.match(prof.results.find((r) => /^SEC/.test(r.title)).text, /The revenue of SHELL PLC was 316\.6 billion US dollars in 2023 \(previous: 381\.3 billion in 2022\)\./, "quarter figure ignored");
 
   const art = (path) => ({ url: "https://news.example.com" + path, title: "Shell to build charging hubs", domain: "news.example.com", date: "2026-12-01" });
-  const more = await openSearch({ query: "Shell regulation lawsuit court", company: "Shell", entity: prof.entity, articles: [art("/shell-charging"), art("/go"), { url: "http://127.0.0.1/admin", title: "x", domain: "", date: "" }] });
+  const more = await openSearch({ query: "Shell regulation lawsuit court", company: "Shell", entity: prof.entity });
+  more.results.push(...await readArticles("Shell", [art("/shell-charging"), art("/go"), { url: "http://127.0.0.1/admin", title: "x", domain: "", date: "" }]));
   assert.ok(more.results.some((r) => /Controversies/.test(r.title)), "best matching Wikipedia section");
   const news = more.results.find((r) => r.url.includes("news.example.com"));
   assert.strictEqual(news.date, "2026-12-01");
   assert.doesNotMatch(news.text, /newsletter/);
   assert.strictEqual(more.results.filter((r) => /example|127/.test(r.url)).length, 1, "private addresses and redirects into them are not read");
-  const { publicUrl } = require("../lib/open.js");
   for (const bad of ["http://localhost/", "http://10.0.0.1/", "https://intranet.test.dev/", "https://news.example.com:8080/", "ftp://news.example.com/"]) assert.strictEqual(await publicUrl(bad), false, bad);
 
   const seen = new Set();
@@ -129,7 +131,7 @@ test("keyless run: open sources are read and the rule engine fills frameworks wi
 });
 
 test("an unknown company gives a clear note instead of a wrong company", async () => {
-  const { openSearch } = require("../lib/open.js");
+  const { openSearch } = require("../public/open.js");
   const r = await openSearch({ query: "Zzzqx overview", company: "Zzzqx", profile: true });
   assert.strictEqual(r.results.length, 0);
   assert.match(r.notes.join(" "), /No open source recognised/);

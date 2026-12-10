@@ -66,14 +66,15 @@ public/         the app: intake, live research log, review, report (plain HTML, 
 public/shared.js  framework definitions and the quote check, used by browser and server
 api/search.js   one search: open sources, or Tavily when a key exists
 api/step.js     one thinking step: rule engine, or Gemini when a key exists
-lib/open.js     Wikipedia, Wikidata, World Bank, SEC EDGAR and GDELT clients
+public/open.js   Wikipedia, Wikidata and World Bank lookups, run in the visitor's browser
+lib/read.js     what a browser cannot fetch: SEC EDGAR figures and news article text
 lib/engine.js   the rule-based analysis engine
 lib/steps.js    AI prompts and output cleaning
 scripts/dev-server.js  local server for npm start (Vercel does not use it)
 tests/          unit tests and two browser flows
 ```
 
-Recent news links come from GDELT, which the visitor's browser asks directly because GDELT refuses cloud servers; the server then reads the articles after checking that each address is public. The browser drives the pipeline and calls one short function per step, so no request runs long and a failed step can be retried from where it stopped. Reports are stored in the visitor's browser. The server keeps nothing.
+The open-data lookups run in the visitor's browser: Wikipedia, Wikidata, the World Bank and GDELT allow browser requests but throttle cloud servers, and this way each visitor uses their own rate limit. The server reads news articles (after checking that each address is public) and SEC figures, which browsers cannot fetch. The browser drives the pipeline and calls one short function per step, so no request runs long and a failed step can be retried from where it stopped. Reports are stored in the visitor's browser. The server keeps nothing.
 
 Known shortcuts: the per-IP rate limit is in memory, so it resets when a serverless instance restarts; article fetching checks hostnames but does not pin DNS, which is fine while URLs come only from GDELT's index.
 

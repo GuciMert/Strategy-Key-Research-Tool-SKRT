@@ -1,28 +1,23 @@
-"use strict";
-// Keyless research: open data sources that need no account.
-// Wikipedia (text), Wikidata (company facts), World Bank (home-country economy),
-// SEC EDGAR (filed financials, US filers), and news articles found through GDELT.
-// Structured facts are written out as plain sentences so the rest of the pipeline
-// (quoting, citation, quote checking) treats them like any other source.
-
-const dns = require("dns").promises;
-const net = require("net");
-
-const MAX_TEXT = 6000;
-// Wikimedia asks API clients to say who they are. On Vercel the site's own address is used unless CONTACT is set.
-const SITE = process.env.VERCEL_PROJECT_PRODUCTION_URL ? "https://" + process.env.VERCEL_PROJECT_PRODUCTION_URL : "";
-const UA = "StrategyWorkshop/1.0 (" + (process.env.CONTACT || SITE || "open-source research tool") + ")";
+/* Keyless research, run in the visitor's browser (and by the tests in Node).
+   Wikipedia (text), Wikidata (company facts) and the World Bank (home-country economy) all allow
+   browser requests without an account. Asking from the browser also means each visitor uses their
+   own rate limit; these services throttle cloud servers hard.
+   Structured facts are written out as plain sentences so the rest of the pipeline
+   (quoting, citation, quote checking) treats them like any other source. */
+(function (root) {
+  "use strict";
+  const MAX_TEXT = 6000;
 const BUSINESS = /compan|corporation|business|manufacturer|retailer|bank|airline|conglomerate|multinational|enterprise|brand|firm|maker|chain|group|operator|provider|producer|startup|publisher|studio|carrier|insurer|developer/i;
 
-async function get(url, ms, asText, headers) {
-  const once = () => fetch(url, { headers: Object.assign({ "User-Agent": UA, Accept: asText ? "text/html" : "application/json" }, headers), signal: AbortSignal.timeout(ms || 8000) });
+async function get(url, ms) {
+  const once = () => fetch(url, { signal: AbortSignal.timeout(ms || 8000) });
   let res = await once();
   if (res.status === 429 || res.status === 503) { await new Promise((r) => setTimeout(r, 2000)); res = await once(); } // busy: wait and try once more
   if (!res.ok) throw new Error(new URL(url).hostname + " answered " + res.status);
-  return asText ? res.text() : res.json();
+  return res.json();
 }
 const qs = (o) => Object.entries(o).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
-const wikiApi = (host, o) => get("https://" + host + "/w/api.php?" + qs(Object.assign({ format: "json", formatversion: 2 }, o)));
+const wikiApi = (host, o) => get("https://" + host + "/w/api.php?" + qs(Object.assign({ format: "json", formatversion: 2, origin: "*" }, o)));
 
 // ---------- fact sentences ----------
 const SCALES = [[1e12, "trillion"], [1e9, "billion"], [1e6, "million"]];
@@ -164,82 +159,9 @@ async function worldBank(countryLabel) {
   return { title: "World Bank: " + c.name + " economic indicators", url: "https://data.worldbank.org/country/" + c.iso2Code, date: "", text: lines.join(" "), snippet: lines.slice(0, 2).join(" ") };
 }
 
-// ---------- SEC EDGAR (the SEC asks automated clients to name a contact, so this runs only when CONTACT is set) ----------
-const SEC = [["revenue", [["us-gaap", "Revenues"], ["us-gaap", "RevenueFromContractWithCustomerExcludingAssessedTax"], ["ifrs-full", "Revenue"]]],
-  ["net income", [["us-gaap", "NetIncomeLoss"], ["ifrs-full", "ProfitLoss"]]],
-  ["operating income", [["us-gaap", "OperatingIncomeLoss"]]],
-  ["total assets", [["us-gaap", "Assets"], ["ifrs-full", "Assets"]]]];
-let tickers = null;
-const plain = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\b(inc|corp|corporation|plc|ltd|co|company|holdings|group|sa|ag|nv)\b/g, "").replace(/\s+/g, " ").trim();
-async function secFacts(names) {
-  if (!process.env.CONTACT) return null;
-  if (!tickers) tickers = Object.values(await get("https://www.sec.gov/files/company_tickers.json", 10000));
-  const want = names.map(plain).filter(Boolean);
-  const co = tickers.find((t) => want.includes(plain(t.title)));
-  if (!co) return null;
-  const cik = String(co.cik_str).padStart(10, "0");
-  const lines = (await Promise.all(SEC.map(async ([label, concepts]) => {
-    const series = (await Promise.all(concepts.map(([tax, tag]) =>
-      get("https://data.sec.gov/api/xbrl/companyconcept/CIK" + cik + "/" + tax + "/" + tag + ".json", 8000).then((d) => {
-        const unit = d.units && (d.units.USD ? "USD" : Object.keys(d.units)[0]);
-        const byEnd = {};
-        for (const x of (unit && d.units[unit]) || []) {
-          if (!/^(10-K|20-F|40-F)/.test(x.form) || x.fp !== "FY") continue;
-          if (x.start && (Date.parse(x.end) - Date.parse(x.start)) / 864e5 < 300) continue; // full-year figures only
-          byEnd[x.end] = { v: x.val, y: x.end.slice(0, 4), end: x.end, unit: unit === "USD" ? "US dollars" : unit };
-        }
-        return Object.values(byEnd).sort((a, b) => b.end.localeCompare(a.end));
-      }).catch(() => [])))).filter((s) => s.length).sort((a, b) => b[0].end.localeCompare(a[0].end))[0];
-    return series ? numFact(label, co.title, series[0], series[0].unit, series.find((x) => Number(x.y) === Number(series[0].y) - 1)) : "";
-  }))).filter(Boolean);
-  if (!lines.length) return null;
-  return { title: "SEC EDGAR: " + co.title + ", figures from annual filings", url: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=" + cik + "&type=10-K", date: "", text: lines.join(" "), snippet: lines[0] };
-}
-
-// ---------- news articles ----------
-// The visitor's browser asks GDELT for the article list (GDELT refuses connections from cloud hosts and allows browsers),
-// then sends the links here to be read. The links therefore come from outside, so every hop is checked before it is fetched.
-const BOILER = /cookie|subscribe|newsletter|sign up|sign in|all rights reserved|click here|advertis|privacy policy|terms of (use|service)|javascript|follow us|share this/i;
-function articleText(html) {
-  const paras = String(html).replace(/<(script|style|noscript|nav|footer|header|aside|form)[\s\S]*?<\/\1>/gi, " ").match(/<p[\s>][\s\S]*?<\/p>/gi) || [];
-  return paras.map((p) => p.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;|&#34;|&ldquo;|&rdquo;/g, '"').replace(/&#39;|&apos;|&rsquo;|&lsquo;|&#8217;/g, "'").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").trim())
-    .filter((p) => p.length > 80 && !BOILER.test(p)).join(" ").slice(0, MAX_TEXT);
-}
-const PRIVATE = /^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::|f[cd]|fe80)/i;
-async function publicUrl(u) {
-  let x;
-  try { x = new URL(u); } catch (e) { return false; }
-  if (!/^https?:$/.test(x.protocol) || x.port || net.isIP(x.hostname) || !/[a-z]\.[a-z]{2,}$/i.test(x.hostname)) return false;
-  const addrs = await dns.lookup(x.hostname, { all: true }).catch(() => []);
-  return addrs.length > 0 && addrs.every((a) => !PRIVATE.test(a.address));
-}
-// shortcut: the address is checked just before connecting, not pinned, so a DNS answer could change in between; pin the socket address if this ever runs next to private services.
-async function readPage(url) {
-  for (let hop = 0; hop < 4; hop++) {
-    if (!(await publicUrl(url))) throw new Error("address not allowed");
-    const res = await fetch(url, { redirect: "manual", headers: { "User-Agent": UA, Accept: "text/html" }, signal: AbortSignal.timeout(6000) });
-    const to = res.status >= 300 && res.status < 400 && res.headers.get("location");
-    if (to) { url = new URL(to, url).href; continue; }
-    if (!res.ok || !/html/.test(res.headers.get("content-type") || "")) throw new Error("not a readable page");
-    return (await res.text()).slice(0, 600000);
-  }
-  throw new Error("too many redirects");
-}
-async function readArticles(company, articles) {
-  const token = stems(company)[0] || company.toLowerCase();
-  const out = await Promise.all(articles.slice(0, 5).map(async (a) => {
-    try {
-      const text = articleText(await readPage(a.url));
-      if (text.length < 400 || !text.toLowerCase().includes(token)) return null;
-      return { title: a.title.slice(0, 180) + (a.domain ? " (" + a.domain + ")" : ""), url: a.url, date: /^\d{4}-\d{2}-\d{2}$/.test(a.date) ? a.date : "", text: text, snippet: text.slice(0, 400) };
-    } catch (e) { return null; }
-  }));
-  return out.filter(Boolean);
-}
-
 // ---------- one search ----------
 // profile: the first search of a run. Resolves the company and returns its base facts.
-async function openSearch({ query, company, entity, profile, articles }) {
+async function openSearch({ query, company, entity, profile }) {
   const notes = [], results = [];
   const soft = (label, p) => p.catch((e) => { notes.push(label + " unavailable: " + e.message + "."); return null; });
   entity = entity || {};
@@ -251,15 +173,14 @@ async function openSearch({ query, company, entity, profile, articles }) {
       const first = (stems(company)[0] || company.toLowerCase());
       entity.wikipedia = ((await soft("Wikipedia", wikiSearchTitles(company + " company", 3))) || []).find((t) => t.toLowerCase().includes(first)) || "";
     }
-    const [page, wb, sec] = await Promise.all([
+    const [page, wb] = await Promise.all([
       entity.wikipedia ? soft("Wikipedia", wikiPage(entity.wikipedia)) : null,
-      soft("World Bank", worldBank(entity.country)),
-      soft("SEC EDGAR", secFacts([company, entity.name]))
+      soft("World Bank", worldBank(entity.country))
     ]);
     if (page) results.push(...sectionSources(page, [], 2));
-    for (const s of [wd && wd.source, sec, wb]) if (s) results.push(s);
+    for (const s of [wd && wd.source, wb]) if (s) results.push(s);
     if (!results.length) notes.push("No open source recognised \"" + company + "\" as a company. Check the spelling or use its full legal name.");
-    return { results: results, notes: notes, entity: entity, provider: "open" };
+    return { results: results, notes: notes, entity: entity };
   }
   const own = new Set(stems(company + " " + (entity.name || "")));
   const terms = Array.from(new Set(stems(query))).filter((w) => !own.has(w) && !/^(company|with|from|that|this|their|what|which|about)$/.test(w));
@@ -271,8 +192,11 @@ async function openSearch({ query, company, entity, profile, articles }) {
     const p = await soft("Wikipedia", wikiPage(t));
     if (p) results.push(...sectionSources(p, terms.concat(stems(company)), 1));
   }
-  if (articles && articles.length) results.push(...await readArticles(company, articles));
-  return { results: results, notes: notes, entity: entity, provider: "open" };
+  return { results: results, notes: notes, entity: entity };
 }
 
-module.exports = { openSearch, publicUrl };
+
+  const api = { openSearch, numFact, human, stems };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.SWOpen = api;
+})(this);

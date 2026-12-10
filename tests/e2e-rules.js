@@ -17,6 +17,9 @@ const shots = process.env.SHOTS || "";
   page.on("pageerror", (e) => errors.push(e.message));
   const shot = async (n) => { if (shots) await page.screenshot({ path: path.join(shots, n + ".png"), fullPage: n.includes("full") }); };
   try {
+    // The browser does the open-data lookups itself; answer them from the same stand-in the unit tests use.
+    require("./stub-fetch.js");
+    await page.route(/^https:\/\/(www\.wikidata\.org|en\.wikipedia\.org|api\.worldbank\.org)\//, async (r) => r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: await (await fetch(r.request().url())).text() }));
     await page.route("https://api.gdeltproject.org/**", (r) => r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ articles: [{ url: "https://news.example.com/shell-charging", title: "Shell to build charging hubs", seendate: "20261201T101500Z", domain: "news.example.com" }] }) }));
     await page.goto("http://localhost:" + PORT);
     await page.evaluate(() => { localStorage.clear(); localStorage.setItem("sw:newsgap", "0"); });

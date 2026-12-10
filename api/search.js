@@ -1,6 +1,6 @@
 "use strict";
 const { search } = require("../lib/search.js");
-const { openSearch } = require("../lib/open.js");
+const { secFacts, readArticles } = require("../lib/read.js");
 const { mockSearch } = require("../lib/mock.js");
 const { allow, clientIp } = require("../lib/limit.js");
 const { send, body, userKey } = require("../lib/http.js");
@@ -17,18 +17,16 @@ module.exports = async function handler(req, res) {
       return send(res, 429, { error: "Hourly search limit reached. Try again later." });
     }
     if (process.env.MOCK_AI === "1") return send(res, 200, { results: mockSearch(query), provider: "mock" });
+    // The browser searches Wikipedia, Wikidata and the World Bank itself. This route adds what a browser cannot fetch:
+    // SEC figures (first search of a run), the text of news articles it found, and Tavily web search when a key exists.
     const str = (v, n) => String(v || "").slice(0, n);
-    const e = p.entity && typeof p.entity === "object" ? p.entity : {};
-    // Open sources need no key. A Tavily key adds full web search on top of the open company profile.
-    const open = (!key || p.profile) ? await openSearch({
-      query: query, company: str(p.company, 120).trim() || query, profile: !!p.profile,
-      articles: (Array.isArray(p.articles) ? p.articles : []).slice(0, 5).map((a) => ({ url: str(a && a.url, 500), title: str(a && a.title, 200), domain: str(a && a.domain, 80), date: str(a && a.date, 10) })),
-      entity: { name: str(e.name, 150), wikipedia: str(e.wikipedia, 150), country: str(e.country, 80) }
-    }) : { results: [], notes: [] };
-    if (!key) return send(res, 200, open);
-    const web = await search({ key: key, query: query, topic: p.topic });
-    send(res, 200, { results: open.results.concat(web), notes: open.notes, entity: open.entity, provider: "tavily" });
-
+    const company = str(p.company, 120).trim() || query;
+    const articles = (Array.isArray(p.articles) ? p.articles : []).slice(0, 5).map((a) => ({ url: str(a && a.url, 500), title: str(a && a.title, 200), domain: str(a && a.domain, 80), date: str(a && a.date, 10) }));
+    const results = [], notes = [];
+    if (p.profile) { const sec = await secFacts([company, str(p.name, 150)]).catch(() => null); if (sec) results.push(sec); }
+    if (articles.length) results.push(...await readArticles(company, articles));
+    if (key) results.push(...await search({ key: key, query: query, topic: p.topic }));
+    send(res, 200, { results: results, notes: notes, provider: key ? "tavily" : "open" });
   } catch (e) {
     send(res, e.status || 500, { error: e.message || "Server error" });
   }

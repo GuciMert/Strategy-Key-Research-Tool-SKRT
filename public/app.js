@@ -184,12 +184,21 @@
   async function addSearch(run, query, quiet) {
     if (run.sources.length >= MAX_SOURCES) return [];
     if (!quiet) log(run, "Searching: " + query.q, "search");
-    const articles = !quiet && run.provider === "open" ? await newsLinks(run, query.q) : undefined;
-    const data = await api("/api/search", { query: query.q, topic: query.topic, company: run.brief.company, asOf: run.brief.asOf, entity: run.entity, profile: !!quiet, articles: articles });
-    if (data.entity) run.entity = data.entity;
+    const profile = !!quiet, company = run.brief.company;
+    const articles = !profile && run.provider === "open" ? await newsLinks(run, query.q) : [];
+    // The server is only needed for what the browser cannot fetch: SEC figures, article text, Tavily.
+    const data = profile || articles.length || run.provider !== "open"
+      ? await api("/api/search", { query: query.q, topic: query.topic, company: company, profile: profile, articles: articles })
+      : { results: [] };
     if (data.provider) run.provider = data.provider;
+    if (run.provider !== "mock") {
+      const open = await SWOpen.openSearch({ query: query.q, company: company, entity: run.entity, profile: profile });
+      run.entity = open.entity;
+      data.results = open.results.concat(data.results);
+      data.notes = open.notes;
+    }
     (data.notes || []).forEach((n) => log(run, n, "err"));
-    if (quiet) run.lookupNotes = data.notes || [];
+    if (profile) run.lookupNotes = data.notes || [];
     const fresh = [];
     for (const r of data.results) {
       if (run.sources.length >= MAX_SOURCES) break;
